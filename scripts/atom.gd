@@ -2,12 +2,15 @@ extends Node2D
 ## A collectible particle in the world or the collection bag.
 const RADIUS := 17.0
 const FONT = preload("res://assets/fonts/NotoSans.ttf")
+enum SuctionPhase { FREE, BRAKING, PULLING, RELEASED }
 var atom_id: int
 var element_id: String
 var tint: Color
 var relative_mass: float
 var velocity := Vector2.ZERO
+var suction_phase := SuctionPhase.FREE
 var suction_cooldown := 0.0
+var needs_suction_approach := false
 
 func configure(id: int, element: Dictionary) -> void:
 	atom_id = id

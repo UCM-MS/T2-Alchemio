@@ -17,8 +17,8 @@ func run() -> void:
 
 	var names := {}
 	for substance in game.research.catalog.substances:
-		if substance.atoms.size() < 2 or not substance.get("assembly", true):
-			check(not Abilities.MODULES.has(substance.id), "Single atoms and mixtures have no module")
+		if substance.atoms.size() < 2 or not substance.get("assembly", true) or substance.get("transient", false) or substance.id in ["hydrogen_peroxide", "ozone"]:
+			check(not Abilities.MODULES.has(substance.id), "Atoms, mixtures, peroxide, ozone and transient records have no module")
 			continue
 		var ability: Dictionary = Abilities.MODULES.get(substance.id, {})
 		check(not ability.is_empty() and not names.has(ability.get("name")), "Each molecule has a distinct module")
@@ -36,6 +36,11 @@ func run() -> void:
 	var save: Dictionary = game.save_service.snapshot(game.inventory, game.research)
 	var restored: Dictionary = game.save_service.validate(save)
 	check(restored.get("robot_module") == "hydrogen" and restored.inventory.hydrogen == 0, "Save restores the module without duplicating stock")
+	save.robot_module = "hydrogen_peroxide"
+	save.inventory.hydrogen_peroxide = 1
+	restored = game.save_service.validate(save)
+	check(restored.get("robot_module") == "" and restored.inventory.hydrogen_peroxide == 1, "An old double-hook module returns its peroxide to stock")
+	check(not game.inventory.equip_robot_module("hydrogen_peroxide"), "Double hook can't be equipped")
 	dialog.hide()
 	check(not arena.controls_blocked, "Closing Robot returns player controls")
 
@@ -46,40 +51,100 @@ func run() -> void:
 	for id in [1, 2]:
 		arena.free_atoms[id].position = arena.collector.position + Vector2(-270.0, 185.0)
 	var before: Vector2 = atom.position
-	check(arena.activate_ability() and arena.ability_cooldown == 5.0, "Hook starts a five-second cooldown")
+	arena._refresh_ability_effects()
+	check(arena.collector.hook_equipped and not arena.collector.hook_casting, "Equipped hook displays the resting hand")
+	check(arena.activate_ability() and arena.ability_cooldown == 2.5, "Hook starts a 2.5-second cooldown")
+	game._process(0.0)
+	check(game.ability_label.text.contains("2.5 s") and game.ability_bar.max_value == 2.5, "Hook timer and progress bar use the short cooldown")
 	check(not arena.activate_ability(), "Cannot cast twice during cooldown")
 	arena._advance_hook(0.25)
-	check(0 in arena.hook_targets, "Traveling hook hits an atom along its path")
-	arena._advance_free_atoms(0.07)
-	check(atom.position.x < before.x, "Hook pulls the hit atom toward the robot")
-	arena.hook_targets.clear()
+	check(arena.hook_target == null and arena.hook_tip.distance_to(arena.collector.position) < 120.0, "The hand extends gradually")
+	arena._advance_hook(0.55)
+	check(arena.hook_target == atom, "Traveling hook grips an atom along its path")
+	check(not arena.collect_atom(0), "A held atom cannot enter the bag")
+	arena._advance_hook(0.15)
+	arena._advance_hook(0.5)
+	check(atom.position.x < before.x, "The hand pulls the held atom toward the robot")
+	arena._advance_hook(0.6)
+	var drop: Vector2 = atom.position
+	arena._advance_free_atoms(0.1)
+	check(arena.hook_target == null and absf(drop.x - atom.position.x - 3.2) < 0.001 and not arena.collect_atom(0), "Released atom drifts along the pull instead of being collected by a stationary robot")
+	check(not arena.collector.suction_trails.has(0), "Drift alone does not produce suction particles")
+	arena.collector.aim_at(arena.collector.position + Vector2.UP * 100.0)
+	var robot_motion := Vector2.RIGHT * 10.0
+	arena.collector.position += robot_motion
+	arena._advance_free_atoms(0.04, robot_motion)
+	check(atom.needs_suction_approach and not arena.collector.suction_trails.has(0), "Approaching with the intake facing away does not vacuum the atom")
+	arena.collector.aim_at(atom.position)
+	arena.collector.position += robot_motion
+	arena._advance_free_atoms(0.04, robot_motion)
+	check(not atom.needs_suction_approach and arena.collector.suction_trails.has(0), "Approaching with the intake aimed at the atom starts normal suction")
+	var intake: Vector2 = arena.collector.intake_position()
+	var trail = arena.collector.suction_trails[0]
+	var particle_start: Vector2 = trail.particles[0]
+	arena._advance_free_atoms(1.0 / 60.0)
+	check(trail.particles[0].distance_to(intake) < particle_start.distance_to(intake), "Particles travel into the intake")
+	for tick in 60:
+		arena._advance_free_atoms(1.0 / 60.0)
+		if arena.collector.reaches_intake(atom.position, atom.RADIUS):
+			break
+	check(arena.collector.reaches_intake(atom.position, atom.RADIUS) and arena.collect_atom(0), "Normal suction takes the atom into the bag after approach")
+	check(not arena.collector.suction_trails.has(0), "Suction particles vanish when the atom reaches the intake")
+	arena._advance_hook(0.5)
+	arena._refresh_ability_effects()
+	check(arena.collector.hook_equipped and not arena.collector.hook_casting, "The hand folds back next to the robot")
 
+	arena._spawn_ball()
+	var ball = arena.balls[0]
+	arena.collector.aim_at(arena.collector.position + Vector2.RIGHT * 100.0)
+	ball.position = arena.collector.position + Vector2.RIGHT * 220.0
+	ball.velocity = Vector2.LEFT * 160.0
+	var ball_start: Vector2 = ball.position
+	atom = arena.free_atoms[3]
+	atom.position = arena.collector.position + Vector2.RIGHT * 290.0
+	atom.velocity = Vector2.ZERO
+	var behind_ball: Vector2 = atom.position
+	arena.ability_cooldown = 0.0
+	check(arena.activate_ability(), "Hook can be cast toward a black ball")
+	arena._advance_hook(0.8)
+	check(arena.hook_target == ball, "The first black ball shields the atom behind it from the hook")
+	arena._advance_balls(0.1)
+	check(ball.position == ball_start, "A gripped black ball is suspended")
+	arena._advance_hook(0.15)
+	arena._advance_hook(1.1)
+	var ball_drop: Vector2 = ball.position
+	arena._advance_hook(0.5)
+	arena._advance_balls(0.1)
+	check(arena.balls.has(ball) and ball_drop.x < ball_start.x and absf(ball_drop.x - ball.position.x - 3.2) < 0.001, "A released black ball keeps drifting in the direction of the pull")
+	check(atom.position == behind_ball and arena.cargo.size() == 1, "Each cast moves only one target and adds nothing to the bag")
+
+	for id in [1, 2]:
+		arena.free_atoms[id].position = arena.collector.position + Vector2(-270.0, 185.0)
+		arena.free_atoms[id].velocity = Vector2.ZERO
 	arena._advance_free_atoms(0.01)
 	check(arena.free_atoms[1].position.distance_to(arena.free_atoms[2].position) < atom.RADIUS, "Free particles pass through each other")
 	arena.collect_atom(1)
 	arena.collect_atom(2)
-	var first = arena.collector.bag.atoms[0]
-	var second = arena.collector.bag.atoms[1]
+	var first = arena.collector.bag.atoms[1]
+	var second = arena.collector.bag.atoms[2]
 	first.position = Vector2.ZERO
 	second.position = Vector2.ZERO
 	arena._advance_bag(0.01)
 	check(first.position.distance_to(second.position) < arena.collector.bag.ATOM_RADIUS, "Bag particles pass through each other")
 
-	check(game.inventory.equip_robot_module("oxygen") and game.inventory.stock.hydrogen == 1, "Swapping modules returns the earlier molecule")
+	check(game.inventory.equip_robot_module("water") and game.inventory.stock.hydrogen == 1, "Swapping modules returns the earlier molecule")
 	game._robot_module_changed()
 	check(not arena.activate_ability(), "Swapping modules keeps the current cooldown")
 	arena.ability_cooldown = 0.0
 	atom.position = arena.collector.position + Vector2.RIGHT * 120.0
 	atom.velocity = Vector2(65.0, 18.0)
-	arena._spawn_ball()
-	var ball = arena.balls[0]
 	ball.position = arena.collector.position + Vector2.LEFT * 160.0
 	ball.velocity = Vector2(150.0, 25.0)
 	var key := InputEventKey.new()
 	key.physical_keycode = KEY_SPACE
 	key.pressed = true
 	arena._unhandled_key_input(key)
-	check(atom.velocity.is_equal_approx(Vector2(-65.0, -18.0)) and ball.velocity.is_equal_approx(Vector2(-150.0, -25.0)), "Space activates the pulse and reverses nearby atoms and black balls")
+	check(atom.velocity.is_equal_approx(Vector2(-65.0, -18.0)) and ball.velocity.is_equal_approx(Vector2(-150.0, -25.0)), "Space activates the water pulse and reverses nearby atoms and black balls")
 	game._process(0.0)
 	check(game.ability_label.text.contains("5.0 s"), "Map displays the cooldown")
 
@@ -93,12 +158,42 @@ func run() -> void:
 	check(is_equal_approx(arena.collector.position.x - origin.x, arena.collector.SPEED * 0.2), "Speed module doubles steering speed")
 	check(is_equal_approx(arena.ability_cooldown, 4.9), "Cooldown ticks down while collecting")
 
-	arena.robot_module = "water"
+	check(game.inventory.equip_robot_module("oxygen") and game.inventory.stock.water == 1, "Equipping oxygen returns water to stock")
+	game._robot_module_changed()
 	arena.ability_cooldown = 0.0
 	origin = arena.collector.position
 	arena.collector.aim_at(origin + Vector2.RIGHT * 100.0)
-	check(arena.activate_ability() and is_equal_approx(arena.collector.position.x - origin.x, 205.0), "Blink displaces the robot immediately")
+	check(arena.activate_ability() and is_equal_approx(arena.collector.position.x - origin.x, 205.0), "Oxygen blink displaces the robot immediately")
+	game._process(0.0)
+	check(game.ability_label.text.contains("Blink"), "The HUD displays Blink for oxygen")
+	check(arena.collector.blink_origin == origin and arena.collector.blink_elapsed == 0.0 and arena.collector.bag.modulate.a < 1.0, "Blink starts a ghost exchange from the old position")
+	arena._physics_process(0.21)
+	check(is_equal_approx(arena.collector.blink_elapsed, 0.21) and arena.collector.bag.modulate.a > 0.22 and arena.collector.bag.modulate.a < 1.0, "The same exchange timer drives the fade while the map runs")
+	arena._physics_process(0.21)
+	check(is_equal_approx(arena.collector.blink_elapsed, 0.42) and arena.collector.bag.modulate.a == 1.0, "The exchange ends with a fully visible robot")
 	check(game.inventory.unequip_robot_module() and game.inventory.stock.oxygen == 1, "Removing the module returns it to stock")
+
+	arena.robot_module = "ethanol"
+	arena.ability_cooldown = 0.0
+	origin = arena.collector.position
+	arena.collector.aim_at(origin + Vector2.RIGHT * 100.0)
+	check(arena.activate_ability() and is_equal_approx(arena.collector.position.x - origin.x, 155.0) and arena.collector.shielded and arena.collector.blink_elapsed == 0.0, "Protective blink uses the same animation and still shields the bag")
+	arena.collector.advance_blink(0.42)
+
+	arena.robot_module = "carbon_monoxide"
+	arena.ability_cooldown = 0.0
+	arena.collector.aim_at(arena.collector.position + Vector2.RIGHT)
+	var far_atom = arena.free_atoms[3]
+	for loose_atom in arena.free_atoms.values():
+		loose_atom.position = arena.collector.position + Vector2(-210.0, 130.0)
+		loose_atom.velocity = Vector2.ZERO
+	far_atom.position = arena.collector.position + Vector2(488.0, 29.0)
+	ball.position = arena.collector.position + Vector2(-280.0, 0.0)
+	check(arena.activate_ability() and arena.ability_cooldown == 2.5, "Long hook also starts a 2.5-second cooldown")
+	for tick in 150:
+		arena._advance_hook(1.0 / 60.0)
+	arena._refresh_ability_effects()
+	check(far_atom.needs_suction_approach and not arena.collector.hook_casting, "A maximum-range pull finishes within the cooldown")
 
 	for failure in failures:
 		push_error(failure)

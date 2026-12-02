@@ -169,14 +169,61 @@ func run_checks() -> void:
 	check(empty_pack.confirmation.visible and main.research.researched.has("hydrogen"), "Empty inventory warns even for a recognized molecule")
 	empty_pack.confirmation.confirmed.emit()
 	check(main.last_assembly_result.products.is_empty() and main.last_assembly_result.discarded_atoms.size() == 2, "Finishing with an empty inventory discards the board")
+	check_instability(main)
 	main.queue_free()
 	await process_frame
 	if failures.is_empty():
-		print("A2 PASS: graph matching, invalid structures, mouse editing, deletion, leftover confirmation, single-use completion, new cycle")
+		print("A2 PASS: graph matching, mouse editing, packing, ozone, shatter, rare discovery and handoff")
 	else:
 		for failure in failures:
 			push_error(failure)
 	quit(0 if failures.is_empty() else 1)
+
+func check_instability(main: Control) -> void:
+	main._new_collection()
+	main.collection_map.set_physics_process(false)
+	for id in [0, 1, 3, 5, 2, 7, 9, 11]:
+		main.collection_map.collect_atom(id)
+	main.finish_button.pressed.emit()
+	var panel = main.preview_page
+	var board = panel.board
+	board.set_process(false)
+	board.connect_atoms(7, 9, 1)
+	board.connect_atoms(9, 11, 2)
+	var ozone: Array = board.graph.recognize().filter(func(group): return group.substance.get("id") == "ozone")
+	check(ozone.size() == 1 and ozone[0].formal_charges == {7: -1, 9: 1} and board.graph.invalid_bonds().is_empty(), "Ozone recognizes the reversed resonance drawing and assigns the charges by position")
+	for edge in [[0, 1], [1, 3], [3, 5], [5, 2]]:
+		board.connect_atoms(edge[0], edge[1], 1)
+	const SECRET := "hydrogen_polyoxide_3"
+	check(board.unstable_group.substance.id == SECRET and board.shatter == null and panel.finish_button.disabled, "Completing the chain shows a valid model before any bonds break")
+	check(board.graph.preview().products == {"ozone": 1} and not board.graph.pack_atom(0), "The transient chain does not become stock")
+	board._step_instability(board.FORMULA_HOLD - 0.1)
+	check(board.graph.bonds.size() == 6 and not main.research.researched.has(SECRET), "Formula holds before the rare discovery")
+	board._step_instability(0.11)
+	check(board.shatter.shards.size() >= 24 and board.shatter_sound.stream != null, "Both oxygen bonds split into several glass shards with an audio stream")
+	check(board.graph.order_between(0, 1) == 1 and board.graph.order_between(5, 2) == 1 and board.graph.order_between(1, 3) == 0 and board.graph.order_between(3, 5) == 0, "Only the oxygen–oxygen bonds break")
+	var positions: Dictionary = board.positions.duplicate()
+	board._step_instability(board.SHARDS_HOLD + board.SHATTER_FADE + 0.05)
+	check(board.shatter == null and board.positions == positions and board.graph.atoms.size() == 8 and main.collection_map.cargo.size() == 8, "The shards fade while all atoms remain at their original positions")
+	check(board.graph.order_between(0, 1) == 1 and board.graph.order_between(5, 2) == 1 and board.graph.bonds.size() == 4, "Both O–H bonds survive the fade")
+	check(panel.instability_dialog.visible and main.research.researched.has(SECRET) and not main.inventory.stock.has(SECRET), "The explanation appears and the secret is recorded separately from stock")
+	panel.instability_dialog.hide()
+	main._open_discovery(SECRET)
+	var book = main.laboratory.discovery
+	check(book.visible and book.current_id == book.POLYOXIDE_CARD and book.selected_buttons.has(book.POLYOXIDE_CARD), "The first polyoxide unlocks the shared collection card")
+	main.research.discover("hydrogen_polyoxide_6")
+	var card_count: int = book.selected_buttons.size()
+	main._open_discovery("hydrogen_polyoxide_6")
+	check(book.current_id == book.POLYOXIDE_CARD and book.selected_buttons.size() == card_count and not book.selected_buttons.has(SECRET), "Additional polyoxides open the same card without adding a row")
+	main.laboratory.discovery.hide()
+	var save: Dictionary = main.save_service.snapshot(main.inventory, main.research)
+	var restored: Dictionary = main.save_service.validate(save)
+	check(restored.researched.has(SECRET) and not restored.inventory.has(SECRET), "The secret survives save validation without a portion")
+	save.inventory[SECRET] = 1
+	check(main.save_service.validate(save).is_empty(), "A transient portion is rejected")
+	main._return_to_map()
+	main.finish_button.pressed.emit()
+	check(board.graph.atoms.size() == 8 and board.graph.pack_atom(9), "The preserved atoms remain available and ozone can be packed")
 
 func click_control(control: Control) -> void:
 	await click_at(control.get_global_transform_with_canvas() * (control.size / 2))

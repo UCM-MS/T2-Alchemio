@@ -3,6 +3,8 @@ signal return_requested
 signal completed(result: Dictionary)
 signal new_collection_requested
 signal collection_requested
+signal unstable_completed(id: String)
+signal discovery_requested(id: String)
 const UI = preload("res://scripts/workspace_ui.gd")
 const DragPreview = preload("res://scripts/molecule_drag_preview.gd")
 const BoardScene = preload("res://scenes/assembly_board.tscn")
@@ -36,7 +38,13 @@ var delete_button: Button
 var result: Dictionary = {}
 var heading: Label
 var assembly_goal: Label
+var goal_list: VBoxContainer
+var goal_cards: Dictionary = {}
+var research: RefCounted
 var collection_button: Button
+var instability_dialog: AcceptDialog
+var instability_text: Label
+var unstable_discovery_id := ""
 
 func _ready() -> void:
 	add_theme_constant_override("separation", 0)
@@ -48,18 +56,21 @@ func _ready() -> void:
 	back.disabled = false
 	back.pressed.connect(func(): board.cancel_interaction(); return_requested.emit())
 	var page := UI.page(self)
-	page.add_theme_constant_override("separation", 38)
+	page.add_theme_constant_override("separation", 32)
 	var header := UI.row(page, 12)
 	heading = UI.heading(header, "PRACOVNÁ PLOCHA", "Skladanie molekúl")
-	heading.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var help := UI.button(header, "Pomoc")
 	help.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	workspace = UI.row(page, 12)
 	workspace.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var stock_panel := UI.panel(workspace)
-	stock_panel.custom_minimum_size.x = 242
-	var tray := UI.column(stock_panel, 16)
+	stock_panel.custom_minimum_size.x = 244
+	var tray := UI.column(stock_panel, 14)
 	UI.label(tray, "INVENTÁR", 13, UI.MUTED, true)
+	var stock_hint := UI.label(tray, "Potiahni atóm alebo molekulu medzi plochou a inventárom.", 13, UI.MUTED)
+	stock_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	UI.divider(tray)
+	UI.label(tray, "DOSTUPNÉ ČASTICE", 13, UI.MUTED, true)
 	stock = UI.scroll_column(tray)
 	for item in AlphaCatalog.stock_items(AlphaCatalog.load_data()):
 		stock_names[item.id] = item.name
@@ -70,8 +81,13 @@ func _ready() -> void:
 	var sidebar := UI.panel(workspace)
 	sidebar.custom_minimum_size.x = 246
 	controls = UI.column(sidebar, 8)
-	assembly_goal = UI.label(controls, "", 14, UI.MUTED)
-	assembly_goal.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var goal_heading := UI.row(controls, 6)
+	var goal_title := UI.label(goal_heading, "CIEĽ SKLADANIA", 13, UI.MUTED, true)
+	goal_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	assembly_goal = UI.label(goal_heading, "", 13, UI.MUTED)
+	UI.divider(controls)
+	UI.label(controls, "Objav tieto látky", 13, UI.MUTED)
+	goal_list = UI.scroll_column(controls)
 	delete_button = UI.button(controls, "×    Odstrániť väzbu")
 	delete_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	delete_button.hide()
@@ -100,14 +116,18 @@ func _ready() -> void:
 	board.changed.connect(_update_status)
 	board.feedback.connect(_show_notice)
 	board.bond_selection_changed.connect(func(has_selection: bool): delete_button.visible = has_selection)
+	board.instability_changed.connect(func(running: bool):
+		back.disabled = running
+		collection_button.disabled = running
+		help.disabled = running
+	)
+	board.unstable_completed.connect(_show_instability_result)
 	center.add_child(board)
 	notice = UI.label(center, "", 14, UI.MUTED)
 	notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var spacer := Control.new()
-	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	controls.add_child(spacer)
+	_show_notice("")
 	UI.label(controls, "VÝSLEDOK", 13, UI.MUTED, true)
-	status = UI.label(controls, "", 16)
+	status = UI.label(controls, "", 13, UI.MUTED)
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	finish_button = UI.button(controls, "Dokončiť skladanie")
 	UI.primary(finish_button)
@@ -123,18 +143,80 @@ func _ready() -> void:
 	result_page.add_theme_constant_override("separation", 20)
 	result_page.hide()
 	page.add_child(result_page)
+	instability_dialog = AcceptDialog.new()
+	instability_dialog.exclusive = true
+	instability_dialog.ok_button_text = "Pokračovať"
+	instability_dialog.add_theme_stylebox_override("panel", UI.box(UI.RARE_PANEL, UI.RARE, 16, 16, 2))
+	var message_scroll := ScrollContainer.new()
+	message_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	message_scroll.custom_minimum_size = Vector2(490, 190)
+	instability_dialog.add_child(message_scroll)
+	var message := UI.column(message_scroll, 12)
+	message.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	instability_text = UI.label(message, "", 16, UI.TEXT)
+	instability_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	instability_dialog.add_button("Pozrieť v kolekcii", true).pressed.connect(func():
+		instability_dialog.hide()
+		discovery_requested.emit(unstable_discovery_id)
+	)
+	add_child(instability_dialog)
+
+func _show_instability_result(id: String) -> void:
+	for substance in research.catalog.substances:
+		if substance.id != id:
+			continue
+		unstable_discovery_id = id
+		unstable_completed.emit(id)
+		instability_dialog.title = "Pozor · " + str(substance.display_formula)
+		instability_text.text = "Správne poskladaný model · skrytý objav v kolekcii\n\n" + str(substance.fact)
+		instability_dialog.popup_centered(Vector2i(560, 270))
+		return
 
 func begin(records: Array[Dictionary]) -> void:
 	board.load_atoms(records)
 	_refresh_stock()
+
+func configure_goals(progress: RefCounted) -> void:
+	research = progress
+	var targets: Array = research.catalog.progression[research.stage_id()].assembly_targets
+	assembly_goal.text = "%d látok" % targets.size() if targets.size() >= 5 else "%d látky" % targets.size()
+	for id in targets:
+		for substance in research.catalog.substances:
+			if substance.id != id:
+				continue
+			var padding := 6 if targets.size() >= 5 else 9
+			var card := UI.panel(goal_list, UI.CARD, padding, 14)
+			card.custom_minimum_size.y = 45 if targets.size() >= 5 else 50
+			var line := UI.row(card, 8)
+			UI.badge(line, substance.display_formula, 33 if targets.size() >= 5 else 35)
+			var title := UI.label(line, substance.name, 14, UI.TEXT, true)
+			title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			var check_mark := UI.label(line, "✓", 16, UI.TEAL, true)
+			check_mark.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			goal_cards[id] = {"panel": card, "check": check_mark}
+			break
+	_refresh_goals()
+
+func _refresh_goals() -> void:
+	if research == null:
+		return
+	var products: Dictionary = board.graph.preview().products
+	for id in goal_cards:
+		var entry: Dictionary = goal_cards[id]
+		var found: bool = research.researched.has(id) or products.has(id)
+		if entry.check.visible != found or not entry.has("styled"):
+			entry.panel.add_theme_stylebox_override("panel", UI.box(UI.ACTIVE if found else UI.CARD, UI.TEAL if found else UI.EDGE, 14, 9, 2))
+			entry.check.visible = found
+			entry.styled = true
 
 func _refresh_stock() -> void:
 	for child in stock.get_children():
 		stock.remove_child(child)
 		child.queue_free()
 	if board.graph.packed_items.is_empty():
-		var hint := UI.label(stock, "Ľavým tlačidlom sem potiahni atóm alebo molekulu, ktorú chceš vziať do laboratória.", 15, UI.MUTED)
-		hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		UI.label(stock, "Inventár je prázdny.", 13, UI.MUTED)
 		return
 	var stacks := {}
 	for id in board.graph.packed_items:
@@ -142,10 +224,16 @@ func _refresh_stock() -> void:
 		if not stacks.has(item.stock_id):
 			stacks[item.stock_id] = []
 		stacks[item.stock_id].append(id)
-	for stock_id in stacks:
+	var stock_ids := stacks.keys()
+	stock_ids.sort_custom(func(first: String, second: String) -> bool:
+		var first_size: int = board.graph.packed_items[stacks[first][0]].atoms.size()
+		var second_size: int = board.graph.packed_items[stacks[second][0]].atoms.size()
+		return first < second if first_size == second_size else first_size < second_size)
+	for stock_id in stock_ids:
 		var first: int = stacks[stock_id][0]
 		var formula: String = board.graph.packed_items[first].formula
 		var card := UI.panel(stock, UI.CARD, 10, 18)
+		card.add_theme_stylebox_override("panel", UI.stock_card_style())
 		card.custom_minimum_size.y = 72
 		card.mouse_default_cursor_shape = Control.CURSOR_DRAG
 		card.tooltip_text = "Potiahni jednu položku späť na voľné miesto na ploche."
@@ -153,10 +241,15 @@ func _refresh_stock() -> void:
 		var line := UI.row(card, 6)
 		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		UI.badge(line, formula, 42)
-		var title := UI.label(line, stock_names[stock_id], 15, UI.TEXT, true)
+		var detail := UI.column(line, 3)
+		detail.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		detail.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var title := UI.label(detail, stock_names[stock_id], 15, UI.TEXT, true)
 		title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		UI.label(line, "×%d" % stacks[stock_id].size(), 16, UI.MUTED)
+		var kind := "ATÓM" if board.graph.packed_items[first].atoms.size() == 1 else "MOLEKULA"
+		UI.label(detail, "%s  ·  ×%d" % [kind, stacks[stock_id].size()], 11, UI.MUTED)
 
 func _drag_stored(_point: Vector2, id: int, card: Control) -> Variant:
 	if not board.graph.packed_items.has(id):
@@ -166,7 +259,7 @@ func _drag_stored(_point: Vector2, id: int, card: Control) -> Variant:
 	return {"board": board, "id": id}
 
 func _show_notice(message: String) -> void:
-	notice.text = message
+	notice.text = message if not message.is_empty() else "Väzby vznikajú potiahnutím medzi atómami."
 
 func _update_status() -> void:
 	if status == null:
@@ -177,11 +270,13 @@ func _update_status() -> void:
 	var portions := PackedStringArray()
 	for formula in counts:
 		portions.append("%s × %d" % [formula, counts[formula]])
-	status.text = ("Do laboratória: " + ", ".join(portions) if not portions.is_empty() else "Inventár je prázdny.") + "\nAtómy na ploche: %d" % board.graph.atoms.size()
-	finish_button.disabled = (board.graph.atoms.is_empty() and board.graph.packed_items.is_empty()) or board.graph.finalized
+	status.text = "Atómy na ploche: %d\n%s" % [
+		board.graph.atoms.size(), "Do laboratória: " + ", ".join(portions) if not portions.is_empty() else "V inventári: 0"]
+	_refresh_goals()
+	finish_button.disabled = (board.graph.atoms.is_empty() and board.graph.packed_items.is_empty()) or board.graph.finalized or not board.unstable_group.is_empty()
 
 func request_finish() -> void:
-	if board.graph.finalized or (board.graph.atoms.is_empty() and board.graph.packed_items.is_empty()):
+	if board.graph.finalized or not board.unstable_group.is_empty() or (board.graph.atoms.is_empty() and board.graph.packed_items.is_empty()):
 		return
 	board.cancel_interaction()
 	if not board.graph.atoms.is_empty():
@@ -191,7 +286,7 @@ func request_finish() -> void:
 		finalize_assembly()
 
 func finalize_assembly() -> void:
-	if board.graph.finalized:
+	if board.graph.finalized or not board.unstable_group.is_empty():
 		return
 	result = board.graph.finalize()
 	confirmation.hide()
