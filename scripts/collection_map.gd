@@ -3,9 +3,11 @@ signal cargo_changed(atoms: Array[Dictionary], capacity: int)
 signal collection_finished(atoms: Array[Dictionary])
 signal health_changed(lives: int)
 signal robot_destroyed
+signal ammo_selected(index: int)
 const Catalog = preload("res://scripts/catalog.gd")
 const UI = preload("res://scripts/workspace_ui.gd")
 const Atom = preload("res://scripts/atom.gd")
+const AtomImpact = preload("res://scripts/atom_impact.gd")
 const Collector = preload("res://scripts/collector.gd")
 const Ball = preload("res://scripts/collection_ball.gd")
 const Bag = preload("res://scripts/collection_bag.gd")
@@ -30,18 +32,32 @@ const HOOK_PULL_TIME := 0.85
 const HOOK_STOW_TIME := 0.42
 const HOOK_DROP_DISTANCE := 102.0
 const HOOK_RELEASE_SPEED := 32.0
+const SHOT_LOAD_TIME := 0.24
+const SHOT_SPEED := 530.0
+const SHOT_BRAKE_AFTER := 145.0
+const SHOT_BRAKING := 610.0
+class AtomShot:
+	var atom: Atom
+	var bag_origin := Vector2.ZERO
+	var direction := Vector2.RIGHT
+	var loaded_time := 0.0
+	var distance := 0.0
+
 enum HookPhase { IDLE, CAST, GRIP, PULL, STOW }
 var collector: Collector
 var camera: Camera2D
 var free_atoms: Dictionary = {}
 var cargo: Array[Dictionary] = []
 var capacity: int
-var active := true
+var active := true:
+	set(value):
+		active = value
+		_sync_gamma_audio()
 var lives := MAX_LIVES
 var collection_time := 0.0
 var ball_speed_multiplier := 1.0
-var following_mouse := false
-var pointer_position := Vector2.ZERO
+var ammo_index := 0
+var shots: Array[AtomShot] = []
 var available_elements: Array[String] = ["H", "O"]
 var tutorial_mode := false
 var arena_size := WORLD_SIZE
@@ -49,7 +65,10 @@ var balls: Array[Ball] = []
 var pickups: Array[Pickup] = []
 var ball_spawn_in: float
 var robot_module := ""
-var controls_blocked := false
+var controls_blocked := false:
+	set(value):
+		controls_blocked = value
+		_sync_gamma_audio()
 var ability_cooldown := 0.0
 var ability_cooldown_total := Abilities.COOLDOWN
 var boost_left := 0.0
@@ -80,8 +99,10 @@ func _ready() -> void:
 	collector.position = arena_size / 2
 	add_child(collector)
 	collector.z_index = 1
+	var listener := AudioListener2D.new()
+	collector.add_child(listener)
+	listener.make_current()
 	ball_spawn_in = randf_range(4.0, 6.0)
-	get_window().focus_exited.connect(func(): following_mouse = false)
 	camera = Camera2D.new()
 	camera.limit_left = 0
 	camera.limit_top = 0
@@ -144,14 +165,44 @@ func _spawn_regular_atoms(elements: Array) -> void:
 		free_atoms[first_id].position = collector.position + Vector2(0, 130)
 
 func handle_map_input(event: InputEvent) -> void:
-	if not active or controls_blocked:
+	if not active or controls_blocked or tutorial_mode:
 		return
-	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		following_mouse = event.pressed and not event.canceled
-		pointer_position = event.position
-	elif event is InputEventMouseMotion and following_mouse:
-		pointer_position = event.position
-		following_mouse = (event.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0
+	if not event is InputEventMouseButton or not event.pressed or event.canceled or cargo.is_empty():
+		return
+	match event.button_index:
+		MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN:
+			var step := 1 if event.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1
+			ammo_index = posmod(ammo_index + step, cargo.size())
+			ammo_selected.emit(ammo_index)
+		MOUSE_BUTTON_LEFT:
+			collector.aim_at(get_global_transform_with_canvas().affine_inverse() * event.position)
+			fire_selected_atom()
+
+func fire_selected_atom() -> bool:
+	if not active or controls_blocked or tutorial_mode or cargo.is_empty():
+		return false
+	var bag := collector.bag
+	var atom := bag.take_atom(cargo[ammo_index].id)
+	if atom == null:
+		return false
+	var shot := AtomShot.new()
+	shot.atom = atom
+	shot.bag_origin = atom.position
+	shot.direction = Vector2.from_angle(collector.heading)
+	atom.reparent(self)
+	atom.global_rotation = 0.0
+	atom.z_index = 3
+	shots.append(shot)
+	_remove_cargo_at(ammo_index)
+	cargo_changed.emit(cargo.duplicate(true), capacity)
+	return true
+
+func _remove_cargo_at(index: int) -> void:
+	cargo.remove_at(index)
+	if index < ammo_index:
+		ammo_index -= 1
+	ammo_index = clampi(ammo_index, 0, maxi(0, cargo.size() - 1))
+	collector.suction_enabled = true
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_SPACE:
@@ -346,11 +397,6 @@ func _physics_process(delta: float) -> void:
 		collector.suction_multiplier = 1.0
 	var speed_multiplier := 2.0 if boost_left > 0.0 else 1.0
 	var direction := Input.get_vector("move_left", "move_right", "move_up", "move_down")
-	if following_mouse and direction.is_zero_approx() and delta > 0.0:
-		# The camera moves under a held cursor, even between mouse motion events.
-		var target := get_global_transform_with_canvas().affine_inverse() * pointer_position
-		var offset: Vector2 = target - collector.position
-		direction = (offset / (Collector.SPEED * delta * speed_multiplier)).limit_length()
 	var previous_position := collector.position
 	collector.move_in_arena(direction, delta * speed_multiplier)
 	collector.aim_at(get_global_mouse_position())
@@ -358,6 +404,7 @@ func _physics_process(delta: float) -> void:
 		collector.advance_blink(delta)
 		_advance_hook(delta)
 		_advance_free_atoms(delta, collector.position - previous_position)
+		_advance_shots(delta)
 		_advance_balls(delta)
 		if not active:
 			return
@@ -426,6 +473,78 @@ func _reflect_at_walls(atom: Atom) -> void:
 		atom.velocity.y = -atom.velocity.y
 	atom.position = clamped
 
+func _advance_shots(delta: float) -> void:
+	var padding := Vector2.ONE * Atom.RADIUS
+	for index in range(shots.size() - 1, -1, -1):
+		var shot := shots[index]
+		var atom := shot.atom
+		if shot.loaded_time < SHOT_LOAD_TIME:
+			shot.loaded_time = minf(SHOT_LOAD_TIME, shot.loaded_time + delta)
+			var fraction := smoothstep(0.0, SHOT_LOAD_TIME, shot.loaded_time)
+			var start := to_local(collector.bag.to_global(shot.bag_origin))
+			var muzzle := collector.position + shot.direction * (Collector.RADIUS + Atom.RADIUS)
+			atom.position = start.lerp(muzzle, fraction).clamp(padding, arena_size - padding)
+			atom.scale = Vector2.ONE * lerpf(Bag.ATOM_SCALE, 1.0, fraction)
+			atom.velocity = shot.direction * SHOT_SPEED
+			continue
+		var start := atom.position
+		var velocity := atom.velocity
+		var stop := start + velocity * delta
+		if shot.distance >= SHOT_BRAKE_AFTER:
+			atom.velocity = velocity.move_toward(Vector2.ZERO, SHOT_BRAKING * delta)
+			var travel_time := minf(delta, velocity.length() / SHOT_BRAKING)
+			stop = start + (velocity + atom.velocity) * (travel_time * 0.5)
+		var end := stop.clamp(padding, arena_size - padding)
+		var hit := _shot_target(start, end, delta)
+		if not hit.is_empty():
+			var impact := AtomImpact.new(Atom.RADIUS, atom.tint)
+			impact.position = start.lerp(end, hit.time)
+			add_child(impact)
+			_remove_ball_at(hit.index)
+			shots.remove_at(index)
+			atom.hide()
+			atom.queue_free()
+			continue
+		shot.distance += start.distance_to(end)
+		atom.position = end
+		if atom.velocity.is_zero_approx() or not end.is_equal_approx(stop):
+			shots.remove_at(index)
+			atom.velocity = Vector2.ZERO
+			atom.z_index = 0
+			atom.suction_cooldown = ESCAPE_COOLDOWN
+			free_atoms[atom.atom_id] = atom
+
+func _shot_target(start: Vector2, end: Vector2, delta: float) -> Dictionary:
+	var hit := -1
+	var earliest := INF
+	for index in balls.size():
+		var ball := balls[index]
+		var initial := start - ball.position
+		var change := end - start
+		if ball != hook_target:
+			change -= ball.velocity * ball_speed_multiplier * delta
+		var c := initial.length_squared() - (Atom.RADIUS + Ball.RADIUS) ** 2
+		var time := 0.0
+		if c > 0.0:
+			var a := change.length_squared()
+			var b := initial.dot(change)
+			var discriminant := b * b - a * c
+			if a <= 0.0 or b >= 0.0 or discriminant < 0.0:
+				continue
+			time = (-b - sqrt(discriminant)) / a
+		if time <= 1.0 and time < earliest:
+			earliest = time
+			hit = index
+	return {} if hit < 0 else {"index": hit, "time": earliest}
+
+func _remove_ball_at(index: int) -> void:
+	var ball: Ball = balls.pop_at(index)
+	ball.set_flight_sound_enabled(false)
+	if ball == hook_target:
+		_stow_hook()
+	ball.hide()
+	ball.queue_free()
+
 func _advance_balls(delta: float) -> void:
 	if not tutorial_mode:
 		var spawn_rate := minf(MAX_BALL_SPAWN_RATE, 1.0 + collection_time * BALL_SPAWN_RATE_PER_SECOND)
@@ -436,6 +555,7 @@ func _advance_balls(delta: float) -> void:
 	var bounds := Rect2(Vector2.ZERO, arena_size).grow(65.0)
 	for index in range(balls.size() - 1, -1, -1):
 		var ball := balls[index]
+		ball.set_flight_sound_enabled(active and not controls_blocked and ball != hook_target and not ball.velocity.is_zero_approx())
 		if ball == hook_target:
 			continue
 		ball.position += ball.velocity * ball_speed_multiplier * delta
@@ -444,15 +564,12 @@ func _advance_balls(delta: float) -> void:
 		if hit_bag and not collector.shielded:
 			collector.bag.puncture(ball.global_position)
 		if hit_bag or hit_body or not bounds.has_point(ball.position):
-			balls.remove_at(index)
-			ball.hide()
-			ball.queue_free()
+			_remove_ball_at(index)
 		if not tutorial_mode and hit_body and not hit_bag:
 			lives = maxi(0, lives - 1)
 			health_changed.emit(lives)
 			if lives == 0:
 				active = false
-				following_mouse = false
 				robot_destroyed.emit()
 				return
 
@@ -487,6 +604,11 @@ func _add_ball(spawn: Vector2, target: Vector2, speed: float) -> void:
 	ball.z_index = 2
 	add_child(ball)
 	balls.append(ball)
+	ball.set_flight_sound_enabled(active and not controls_blocked and not ball.velocity.is_zero_approx())
+
+func _sync_gamma_audio() -> void:
+	for ball in balls:
+		ball.set_flight_sound_enabled(active and not controls_blocked and ball != hook_target and not ball.velocity.is_zero_approx())
 
 func _add_pickup(kind: Pickup.Kind, offset: Vector2) -> void:
 	var pickup := Pickup.new()
@@ -538,7 +660,7 @@ func _advance_bag(delta: float) -> void:
 		free_atoms[atom.atom_id] = atom
 		for index in cargo.size():
 			if cargo[index].id == atom.atom_id:
-				cargo.remove_at(index)
+				_remove_cargo_at(index)
 				break
 	collector.suction_enabled = true
 	cargo_changed.emit(cargo.duplicate(true), capacity)
@@ -564,6 +686,7 @@ func collect_atom(id: int) -> bool:
 
 func clear_cargo() -> void:
 	cargo.clear()
+	ammo_index = 0
 	collector.bag.clear_contents()
 	collector.suction_enabled = true
 	cargo_changed.emit(cargo.duplicate(true), capacity)
@@ -574,7 +697,6 @@ func finish_collection() -> void:
 	if tutorial_mode and (controls_blocked or cargo.size() < capacity):
 		return
 	active = false
-	following_mouse = false
 	collection_finished.emit(cargo.duplicate(true))
 
 func _draw() -> void:

@@ -30,6 +30,8 @@ const AssemblyPanel = preload("res://scripts/assembly_panel.gd")
 var collection_map: Node2D
 var assembly_atoms: Array[Dictionary] = []
 var cargo_label: Label
+const AmmoSelector = preload("res://scripts/ammo_selector.gd")
+var ammo_selector: AmmoSelector
 var finish_button: Button
 var map_page: Control
 var preview_page: VBoxContainer
@@ -97,6 +99,13 @@ func _ready() -> void:
 		health_hearts.append(UI.label(health_row, "♥", 21, Color("f47c89")))
 	cargo_label = add_label(map_status, "", 15, UI.TEXT)
 	cargo_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	ammo_selector = AmmoSelector.new()
+	map_page.add_child(ammo_selector)
+	ammo_selector.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
+	ammo_selector.offset_left = -102
+	ammo_selector.offset_right = -12
+	ammo_selector.offset_top = -105
+	ammo_selector.offset_bottom = 105
 	var ability_hud := UI.column(map_page, 3)
 	ability_hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ability_hud.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
@@ -248,7 +257,6 @@ func _robot_module_changed() -> void:
 
 func _sync_collection_controls() -> void:
 	collection_map.controls_blocked = garage.visible or tutorial.is_blocking() or laboratory.discovery.visible or map_help.visible
-	collection_map.following_mouse = false
 
 func _tutorial_blocking_changed(blocked: bool) -> void:
 	_sync_collection_controls()
@@ -266,7 +274,6 @@ func _show_main_menu() -> void:
 		push_error("Hlavné menu sa nepodarilo otvoriť.")
 
 func _prepare_menu() -> void:
-	collection_map.following_mouse = false
 	if get_viewport().gui_is_dragging():
 		get_viewport().gui_cancel_drag()
 	if preview_page.visible and preview_page.board.dragging >= 0:
@@ -293,9 +300,10 @@ func _build_map_controls(help_button: Button) -> void:
 	screen.add_child(reset_confirmation)
 
 func _show_map_help() -> void:
-	var movement := "Vysávač ovládaš pomocou WASD, šípok alebo podržaním ľavého tlačidla myši na mape. Oranžový otvor mieri za kurzorom a nasáva atómy do vrecka."
+	var movement := "Vysávač ovládaš pomocou WASD alebo šípok. Oranžový otvor mieri za kurzorom a nasáva atómy do vrecka."
 	var hazard := "Gama častica môže vrecko roztrhnúť. Atómy, ktoré uniknú cez trhlinu, môžeš znova nazbierať."
 	if not tutorial_active:
+		movement += "\nKolieskom vyber atóm z vrecka. Ľavým kliknutím ho vystrelíš v smere kurzora. Pri zásahu sa vystrelený atóm aj gama častica zničia."
 		hazard += " Pri zásahu robota odoberie srdce. Zelený kríž obnoví srdce a modré vrecko opraví poškodené vrecko. Gama častice postupne pribúdajú a zrýchľujú."
 	var goal := "Nazbieraj tri atómy O. Potom klikni na K skladaniu." if tutorial_active else "Naraz unesieš %d atómov. Keď máš potrebné atómy, klikni na K skladaniu." % collection_map.capacity
 	map_help.open("Zber atómov", "\n\n".join([movement, hazard, goal]))
@@ -469,7 +477,9 @@ func _start_new_collection() -> void:
 
 func _start_collection_map(remaining := 0.0, cooldown_total := Abilities.COOLDOWN) -> void:
 	health_status.visible = not tutorial_active
+	ammo_selector.visible = not tutorial_active
 	collection_map = MapScene.instantiate()
+	collection_map.ammo_selected.connect(func(index: int): ammo_selector.update_ammo(collection_map.cargo.duplicate(true), index))
 	collection_map.robot_module = inventory.robot_module
 	collection_map.ability_cooldown = remaining
 	collection_map.ability_cooldown_total = cooldown_total
@@ -510,6 +520,7 @@ func _show_collection_over() -> void:
 	collection_over.show()
 
 func _update_cargo(atoms: Array[Dictionary], capacity: int) -> void:
+	ammo_selector.update_ammo(atoms, collection_map.ammo_index)
 	var counts := {}
 	for atom in atoms:
 		counts[atom.element] = counts.get(atom.element, 0) + 1

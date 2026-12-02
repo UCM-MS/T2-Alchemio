@@ -21,6 +21,12 @@ func insert_atom(atom: Atom) -> void:
 	atom.velocity = Vector2.LEFT.rotated(randf_range(-0.55, 0.55)) * 105.0 / sqrt(atom.relative_mass)
 	atoms.append(atom)
 
+func take_atom(id: int) -> Atom:
+	for index in atoms.size():
+		if atoms[index].atom_id == id:
+			return atoms.pop_at(index)
+	return null
+
 func clear_contents() -> void:
 	for atom in atoms:
 		atom.hide()

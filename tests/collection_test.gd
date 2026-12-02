@@ -1,6 +1,7 @@
 extends SceneTree
 ## Integration checks for A1: real map, input, pickup and handoff controls.
 const Ball = preload("res://scripts/collection_ball.gd")
+const AtomImpact = preload("res://scripts/atom_impact.gd")
 var failures: Array[String] = []
 
 func _initialize() -> void:
@@ -38,17 +39,8 @@ func run_checks() -> void:
 	var center: Vector2 = arena.get_global_transform_with_canvas() * initial
 	map_click(center + Vector2(0, 100), true)
 	arena._physics_process(0.1)
-	check(arena.collector.position.is_equal_approx(initial + Vector2(0, 25.5)), "Holding left on the map steers at collection speed")
-	var motion := InputEventMouseMotion.new()
-	motion.position = arena.get_global_transform_with_canvas() * (arena.collector.position + Vector2(5, 0))
-	motion.button_mask = MOUSE_BUTTON_MASK_LEFT
-	root.push_input(motion, true)
-	arena._physics_process(0.1)
-	check(arena.collector.position.is_equal_approx(initial + Vector2(5, 25.5)), "Moving the cursor redirects steering without overshoot")
-	map_click(motion.position, false)
-	arena.collector.position = initial
-	arena._physics_process(0.1)
-	check(arena.collector.position == initial, "Releasing the mouse stops steering")
+	check(arena.collector.position == initial and arena.shots.is_empty(), "Holding left no longer steers or fires an empty bag")
+	map_click(center + Vector2(0, 100), false)
 	var menu_button: Button = main.map_page.find_child("MenuButton", true, false)
 	var menu_center := menu_button.get_global_rect().get_center()
 	map_click(menu_center, true)
@@ -88,11 +80,10 @@ func run_checks() -> void:
 	arena.collector.position = Vector2(arena.WORLD_SIZE.x - margin.x - 45.0, arena.WORLD_SIZE.y / 2.0)
 	arena.camera.force_update_scroll()
 	await process_frame
-	var edge := Vector2(root.get_visible_rect().end.x - 1.0, root.get_visible_rect().get_center().y)
-	map_click(edge, true)
+	Input.action_press("move_right")
 	arena._physics_process(0.25)
-	map_click(edge, false)
-	check(is_equal_approx(arena.collector.position.x, arena.WORLD_SIZE.x - margin.x), "Holding the mouse at the screen edge reaches the wall")
+	Input.action_release("move_right")
+	check(is_equal_approx(arena.collector.position.x, arena.WORLD_SIZE.x - margin.x), "Keyboard movement reaches the wall")
 	# The intake follows the cursor even while the player stands still.
 	arena.collector.position = Vector2(315, 295)
 	arena.camera.force_update_scroll()
@@ -158,8 +149,9 @@ func run_checks() -> void:
 		fresh_arena.collect_atom(id)
 	check_bag_impact(fresh_arena)
 	check_survival(main, fresh_arena)
+	check_atom_shots(main)
 	if failures.is_empty():
-		print("A1 PASS: input, gas drift, suction, bag collisions, tears, escape, capacity, handoff, pickups, health, speed")
+		print("A1 PASS: input, suction, bag collisions, handoff, pickups, health, speed, ammo and gamma collisions")
 	else:
 		for failure in failures:
 			push_error(failure)
@@ -304,6 +296,50 @@ func check_survival(main: Control, arena: Node2D) -> void:
 	var retry: Button = main.collection_over.find_child("RetryCollection", true, false)
 	retry.pressed.emit()
 	check(main.collection_map != arena and main.collection_map.lives == 5 and main.collection_map.ball_speed_multiplier == 1.0 and main.inventory.stock.hydrogen == 1 and not main.collection_over.visible, "Retry starts a new run without resetting saved discoveries or inventory")
+
+func check_atom_shots(main: Control) -> void:
+	var arena = main.collection_map
+	arena.set_physics_process(false)
+	for id in [0, 1, 2]:
+		arena.collect_atom(id)
+	check(main.ammo_selector.rounds.map(func(item): return item.id) == [0, 1, 2], "Ammo follows the arrival order")
+	var wheel := InputEventMouseButton.new()
+	wheel.position = root.get_visible_rect().get_center()
+	wheel.pressed = true
+	wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
+	root.push_input(wheel, true)
+	check(arena.ammo_index == 1 and main.ammo_selector.selected == 1, "The mouse wheel selects the next atom")
+	arena.camera.force_update_scroll()
+	var origin: Vector2 = arena.collector.position
+	var click: Vector2 = arena.get_global_transform_with_canvas() * (origin + Vector2.RIGHT * 150)
+	map_click(click, true)
+	map_click(click, false)
+	if arena.shots.is_empty():
+		check(false, "Left click launches an atom")
+		return
+	check(arena.shots.size() == 1 and arena.cargo.map(func(item): return item.id) == [0, 2], "The shot removes the chosen atom and preserves the order of the rest")
+	var shot = arena.shots[0]
+	check(shot.atom.atom_id == 1 and shot.direction.is_equal_approx(Vector2.RIGHT), "The shot records the cursor direction on the click")
+	arena.collector.aim_at(origin + Vector2.UP)
+	arena._advance_shots(arena.SHOT_LOAD_TIME * 0.5)
+	check(shot.atom.scale.x > 0.49 and shot.atom.scale.x < 1.0, "The atom grows as it moves from the bag to the robot")
+	arena._advance_shots(arena.SHOT_LOAD_TIME)
+	var gamma := add_ball(arena, origin + Vector2.RIGHT * 125.0)
+	arena._advance_shots(0.3)
+	check(arena.shots.is_empty() and not arena.balls.has(gamma) and gamma.is_queued_for_deletion(), "A sweeping shot destroys both the atom and the gamma particle")
+	var impacts: Array = arena.get_children().filter(func(node): return node is AtomImpact)
+	check(impacts.size() == 1, "The shot spawns one impact effect")
+	if not impacts.is_empty():
+		var impact: AtomImpact = impacts[0]
+		var contact: Vector2 = origin + Vector2.RIGHT * (125.0 - shot.atom.RADIUS - gamma.RADIUS)
+		check(impact.position.is_equal_approx(contact) and impact.fragments.shards.size() == 24, "The atom splits into shards at the swept contact")
+		impact._process(AtomImpact.DURATION + 0.1)
+		check(impact.is_queued_for_deletion(), "The effect cleans itself up after fading")
+	check(arena.fire_selected_atom(), "A second shot can be fired after the hit")
+	var miss = arena.shots[0]
+	for step in 90:
+		arena._advance_shots(1.0 / 60.0)
+	check(arena.shots.is_empty() and arena.free_atoms.has(miss.atom.atom_id) and miss.atom.velocity == Vector2.ZERO, "A missed shot slows to rest and becomes collectible again")
 
 func add_ball(arena: Node2D, location: Vector2) -> Ball:
 	var ball := Ball.new()

@@ -93,7 +93,7 @@ func start_collection(map: Node2D) -> void:
 	arena = map
 	assembly = null
 	step = Step.INTRO
-	_show_prompt("Pohyb a vrecko", "Vysávač ovládaš šípkami, WASD alebo podržaním ľavého tlačidla myši. Vpravo hore vidíš obsah vrecka.", _show_collection_goal)
+	_show_prompt("Pohyb a vrecko", "Vysávač ovládaš šípkami alebo WASD. Vpravo hore vidíš obsah vrecka.", _show_collection_goal)
 
 func stop() -> void:
 	step = Step.INACTIVE
