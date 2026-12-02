@@ -72,6 +72,41 @@ static func primary(node: Button) -> void:
 	node.add_theme_stylebox_override("hover", box(MINT, MINT, 10, 9))
 	node.add_theme_color_override("font_color", BG)
 	node.add_theme_color_override("font_hover_color", BG)
+	node.add_theme_color_override("font_focus_color", BG)
+
+static func confirmation(parent: Node, heading: String, message: String, accept_label: String) -> ConfirmationDialog:
+	var dialog := ConfirmationDialog.new()
+	style_menu_dialog(dialog)
+	dialog.title = heading
+	dialog.dialog_text = message
+	dialog.ok_button_text = accept_label
+	dialog.cancel_button_text = "Zrušiť"
+	parent.add_child(dialog)
+	return dialog
+
+static func style_menu_dialog(dialog: AcceptDialog) -> void:
+	dialog.exclusive = true
+	dialog.unresizable = true
+	var frame := box(PANEL, EDGE, 12, 0)
+	frame.expand_margin_top = 35.0
+	frame.expand_margin_left = 1.0
+	frame.expand_margin_right = 1.0
+	frame.expand_margin_bottom = 1.0
+	dialog.add_theme_stylebox_override("embedded_border", frame)
+	dialog.add_theme_stylebox_override("embedded_unfocused_border", frame)
+	dialog.add_theme_stylebox_override("panel", box(PANEL, EDGE, 0, 14, 0))
+	dialog.add_theme_constant_override("buttons_min_height", 36)
+
+static func exit_confirmation(parent: Node, message := "") -> ConfirmationDialog:
+	if OS.has_feature("web"):
+		message += ("\n" if not message.is_empty() else "") + "Hru znova spustíš obnovením stránky."
+	var dialog := confirmation(parent, "Ukončiť hru?", message, "Ukončiť hru")
+	dialog.confirmed.connect(func(): parent.get_tree().quit())
+	return dialog
+
+static func popup_confirmation(dialog: ConfirmationDialog) -> void:
+	dialog.popup_centered()
+	dialog.get_cancel_button().grab_focus()
 
 static func column(parent: Control, gap: int) -> VBoxContainer:
 	var node := VBoxContainer.new()

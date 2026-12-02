@@ -10,6 +10,8 @@ const DiscoveryNotice = preload("res://scripts/discovery_notice.gd")
 const RobotDialog = preload("res://scripts/robot_dialog.gd")
 const PauseMenu = preload("res://scripts/pause_menu.gd")
 const Abilities = preload("res://scripts/robot_abilities.gd")
+const TITLE_SCENE := "res://scenes/title_screen.tscn"
+@export var start_on_map := false
 var discovery_notice: PanelContainer
 var map_help: AcceptDialog
 var save_service = SaveService.new()
@@ -38,7 +40,8 @@ var ability_bar: ProgressBar
 
 func _ready() -> void:
 	TranslationServer.set_locale("sk")
-	var loaded: Dictionary = save_service.load_progress() if persistence_enabled else {"status": "missing"}
+	# A confirmed new game starts on the map even when resetting wrote an empty checkpoint.
+	var loaded: Dictionary = save_service.load_progress() if persistence_enabled and not start_on_map else {"status": "missing"}
 	if loaded.has("data"):
 		inventory.stock = loaded.data.inventory
 		inventory.robot_module = loaded.data.get("robot_module", "")
@@ -156,6 +159,7 @@ func _ready() -> void:
 	pause_menu.opening.connect(_prepare_menu)
 	pause_menu.robot_requested.connect(_show_robot)
 	pause_menu.new_game_requested.connect(_request_new_game)
+	pause_menu.main_menu_requested.connect(_show_main_menu)
 	menu_layer.add_child(pause_menu)
 	# Existing saves can contain portions that were never manually researched.
 	var owned: Dictionary = inventory.stock.duplicate(true)
@@ -204,6 +208,13 @@ func _robot_dialog_visibility_changed() -> void:
 
 func _open_menu() -> void:
 	pause_menu.open()
+
+func _show_main_menu() -> void:
+	var tree := get_tree()
+	if tree.change_scene_to_file(TITLE_SCENE) == OK:
+		tree.paused = false
+	else:
+		push_error("Hlavné menu sa nepodarilo otvoriť.")
 
 func _prepare_menu() -> void:
 	collection_map.following_mouse = false
