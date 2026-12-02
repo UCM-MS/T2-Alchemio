@@ -12,7 +12,7 @@ const BoardScene = preload("res://scenes/assembly_board.tscn")
 const HelpDialog = preload("res://scripts/help_dialog.gd")
 const TutorialContent = preload("res://scripts/tutorial_content.gd")
 const CONTROLS_HELP := """Ľavé tlačidlo
-Potiahni atóm alebo molekulu. Ak má atóm otvorené elektrónové vrstvy, presunie sa iba on. Klik ukáže vonkajšiu vrstvu, dvojklik všetky vrstvy.
+Potiahni atóm alebo molekulu. Ak má atóm otvorené elektrónové vrstvy, presunie sa iba on. Prvý klik ukáže vonkajšiu vrstvu, druhý všetky vrstvy a tretí ich skryje.
 
 Pravé tlačidlo
 Potiahni z jedného atómu na druhý a pusť. Opakovaním pridáš druhú a tretiu čiaru väzby.
@@ -106,7 +106,7 @@ func _ready() -> void:
 		help_dialog.illustration.hide()
 		var message := CONTROLS_HELP
 		if tutorial_mode:
-			message = "Kliknutím na O ukážeš vonkajšiu elektrónovú vrstvu. Dvojklik ukáže všetky vrstvy.\n\nMedzi dvoma O potiahni pravým tlačidlom dvakrát, aby vzniklo O₂. Červenú väzbu vyber kliknutím a zruš klávesom Delete.\n\nO₂ potiahni ľavým tlačidlom do inventára. Tretie O nechaj na ploche."
+			message = "Prvý klik na O ukáže vonkajšiu vrstvu, druhý všetky vrstvy a tretí ich skryje.\n\nMedzi dvoma O potiahni pravým tlačidlom dvakrát, aby vzniklo O₂. Červenú väzbu vyber kliknutím a zruš klávesom Delete.\n\nO₂ potiahni ľavým tlačidlom do inventára. Tretie O nechaj na ploche."
 		help_dialog.open("Ovládanie", message)
 	)
 	help_arrow.pressed.connect(func():

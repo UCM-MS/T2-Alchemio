@@ -7,17 +7,15 @@ var sample: Dictionary = {}
 var outlets: Dictionary = {}
 var robot_module := ""
 
-func equip_robot_module(id: String) -> bool:
-	if id == robot_module or not RobotAbilities.MODULES.has(id) or not take_from_stock(id):
+func equip_robot_module(id: String, discoveries: Dictionary) -> bool:
+	if id == robot_module or not RobotAbilities.MODULES.has(id) or not discoveries.has(id):
 		return false
-	unequip_robot_module()
 	robot_module = id
 	return true
 
 func unequip_robot_module() -> bool:
 	if robot_module.is_empty():
 		return false
-	stock[robot_module] += 1
 	robot_module = ""
 	return true
 

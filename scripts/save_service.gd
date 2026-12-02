@@ -1,7 +1,7 @@
 extends RefCounted
 const Catalog = preload("res://scripts/catalog.gd")
 const RobotAbilities = preload("res://scripts/robot_abilities.gd")
-const VERSION := 4
+const VERSION := 5
 const REMOVED_SUBSTANCES := ["nitrogen", "ammonia"]
 const MAX_PORTIONS := 1000000000
 var path := "user://progress.json"
@@ -13,8 +13,6 @@ func snapshot(inventory: RefCounted, research: RefCounted) -> Dictionary:
 	for container in [inventory.sample, inventory.outlets]:
 		for id in container:
 			totals[id] += container[id]
-	if not inventory.robot_module.is_empty():
-		totals[inventory.robot_module] += 1
 	var data := {
 		"version": VERSION,
 		"inventory": totals,
@@ -31,7 +29,7 @@ func validate(value: Variant) -> Dictionary:
 	if not value is Dictionary:
 		return {}
 	var version: Variant = value.get("version")
-	if not (version is int or version is float) or (version != 1 and version != 2 and version != 3 and version != VERSION):
+	if not (version is int or version is float) or version < 1 or version > VERSION or version != floorf(float(version)):
 		return {}
 	if not value.get("inventory") is Dictionary or not value.get("researched") is Array:
 		return {}
@@ -88,13 +86,14 @@ func validate(value: Variant) -> Dictionary:
 	var module: Variant = value.get("robot_module", "")
 	if not module is String:
 		return {}
-	# Older saves include the equipped peroxide in the total stock.
+	# Pre-garage saves already include any equipped molecule in their total stock.
 	if module == "hydrogen_peroxide" and totals[module] > 0:
 		module = ""
 	if not module.is_empty():
-		if not RobotAbilities.MODULES.has(module) or totals.get(module, 0) < 1:
+		if not RobotAbilities.MODULES.has(module):
 			return {}
-		totals[module] -= 1
+		if not researched.has(module):
+			module = ""
 	var saved_entry: Variant = value.get("entry_stage", "")
 	return {
 		"inventory": totals,

@@ -30,8 +30,6 @@ const AssemblyPanel = preload("res://scripts/assembly_panel.gd")
 var collection_map: Node2D
 var assembly_atoms: Array[Dictionary] = []
 var cargo_label: Label
-var hint_label: Label
-var hint_panel: PanelContainer
 var finish_button: Button
 var map_page: Control
 var preview_page: VBoxContainer
@@ -40,8 +38,9 @@ var screen: Control
 var preview_background: ColorRect
 var robot_dialog: AcceptDialog
 var pause_menu: Control
+const AbilityIcon = preload("res://scripts/ability_icon.gd")
 var ability_label: Label
-var ability_bar: ProgressBar
+var ability_icon: AbilityIcon
 var tutorial: Tutorial
 var tutorial_active := false
 var tutorial_laboratory: TutorialLaboratory
@@ -105,27 +104,19 @@ func _ready() -> void:
 	var bag_title := UI.label(cargo_row, "VRECKO", 13, UI.MUTED, true)
 	bag_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cargo_label = UI.label(cargo_row, "", 15, UI.TEXT, true)
-	UI.divider(ability_column)
-	ability_label = UI.label(ability_column, "", 15, UI.MINT, true)
-	ability_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	ability_bar = ProgressBar.new()
-	ability_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ability_bar.show_percentage = false
-	ability_bar.max_value = Abilities.COOLDOWN
-	ability_bar.custom_minimum_size.y = 5
-	ability_bar.add_theme_stylebox_override("background", UI.box(UI.EDGE, UI.EDGE, 3, 0))
-	ability_bar.add_theme_stylebox_override("fill", UI.box(UI.ACCENT, UI.ACCENT, 3, 0))
-	ability_column.add_child(ability_bar)
-	hint_panel = UI.panel(map_page, UI.PANEL, 11, 14)
-	hint_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hint_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	hint_panel.offset_left = 16
-	hint_panel.offset_right = 563
-	hint_panel.offset_top = -102
-	hint_panel.offset_bottom = -28
-	hint_label = UI.label(hint_panel, "", 13, UI.MUTED)
-	hint_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var ability_hud := UI.column(map_page, 3)
+	ability_hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ability_hud.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	ability_hud.offset_left = -102
+	ability_hud.offset_right = 102
+	ability_hud.offset_top = -115
+	ability_hud.offset_bottom = -18
+	ability_icon = AbilityIcon.new()
+	ability_icon.custom_minimum_size = Vector2(76, 76)
+	ability_icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	ability_hud.add_child(ability_icon)
+	ability_label = UI.label(ability_hud, "", 13, UI.MINT, true)
+	ability_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	finish_button = Button.new()
 	finish_button.text = "K skladaniu"
 	finish_button.focus_mode = Control.FOCUS_NONE
@@ -142,6 +133,7 @@ func _ready() -> void:
 	laboratory.theme = UI.theme()
 	screen.add_child(laboratory)
 	laboratory.setup(inventory, research)
+	laboratory.garage_requested.connect(_show_robot)
 	# One collection window shared by assembly, notifications and the laboratory.
 	laboratory.discovery.reparent(screen)
 	laboratory.new_collection_requested.connect(_new_collection)
@@ -217,18 +209,12 @@ func _process(_delta: float) -> void:
 	if not map_page.visible:
 		return
 	var ability: Dictionary = Abilities.MODULES.get(inventory.robot_module, {})
-	ability_bar.visible = not ability.is_empty()
-	if ability.is_empty():
-		ability_label.text = "Robot  ·  prázdny slot"
-		return
 	var remaining: float = collection_map.ability_cooldown
-	ability_label.text = "Medzerník  ·  %s  ·  %s" % [
-		ability.name, "pripravené" if remaining <= 0.0 else "%.1f s" % remaining]
-	ability_bar.max_value = collection_map.ability_cooldown_total if remaining > 0.0 else Abilities.cooldown_for(ability)
-	ability_bar.value = ability_bar.max_value - remaining
+	ability_icon.update_display(inventory.robot_module, 0.0 if ability.is_empty() else remaining, collection_map.ability_cooldown_total)
+	ability_label.text = "Prázdny slot" if ability.is_empty() else "%s  ·  Medzerník" % ability.name
 
 func _show_robot() -> void:
-	robot_dialog.show_for(inventory, research.catalog)
+	robot_dialog.show_for(inventory, research)
 
 func _robot_module_changed() -> void:
 	collection_map.robot_module = inventory.robot_module
@@ -502,16 +488,12 @@ func _update_cargo(atoms: Array[Dictionary], capacity: int) -> void:
 	for symbol in collection_map.available_elements:
 		parts.append("%s %d" % [symbol, counts.get(symbol, 0)])
 	cargo_label.text = "%s  |  %d / %d" % ["  ".join(parts), atoms.size(), capacity]
-	hint_panel.visible = not tutorial_active
 	if tutorial_active:
 		finish_button.disabled = atoms.size() < capacity
 		if tutorial:
 			tutorial.collection_changed(atoms.size())
 		return
 	finish_button.disabled = atoms.is_empty()
-	hint_label.text = "Pohyb: WASD / šípky alebo podrž ľavé tlačidlo myši.\nOranžový otvor mieri za kurzorom. Chráň vrecko pred čiernymi guľami."
-	if atoms.size() >= capacity:
-		hint_label.text += "\nVrecko je plné. Pokračuj k skladaniu."
 
 func _show_handoff(atoms: Array[Dictionary]) -> void:
 	assembly_atoms = atoms.duplicate(true)

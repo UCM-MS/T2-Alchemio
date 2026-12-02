@@ -128,7 +128,7 @@ func _atom_inspected(_id: int, all_shells: bool) -> void:
 	if step == Step.INSPECT_OXYGEN:
 		_show_prompt("Vonkajšia vrstva kyslíka", "Bodky sú elektróny. Kyslík má vo vonkajšej vrstve šesť elektrónov a do plnej vrstvy mu chýbajú dva.", func():
 			step = Step.INSPECT_LAYERS
-			_show_objective("Dvakrát klikni na O, aby si videl obe jeho vrstvy.")
+			_show_objective("Klikni ešte raz na rozkliknutý atóm O, aby si videl obe vrstvy.")
 		, true)
 	elif step == Step.INSPECT_LAYERS and all_shells:
 		_show_prompt("Dve vrstvy kyslíka", "Vnútorná vrstva O je plná už s dvoma elektrónmi. Vo vonkajšej vrstve je miesto pre osem. Dva atómy O ju doplnia zdieľaním dvoch párov elektrónov.", func():

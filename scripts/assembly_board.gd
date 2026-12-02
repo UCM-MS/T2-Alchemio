@@ -35,7 +35,6 @@ var drag_origin := Vector2.ZERO
 var drag_start_positions: Dictionary = {}
 var drag_offset := Vector2.ZERO
 var drag_moved := false
-var double_click := false
 var inspected_atom := -1
 var show_all_shells := false
 var electron_orbit_phase := 0.0
@@ -267,7 +266,6 @@ func _begin_drag(event: InputEventMouseButton, right_button: bool) -> void:
 	bond_cursor = event.position
 	if drawing_bond:
 		return
-	double_click = event.double_click and id == inspected_atom
 	drag_start_positions = {id: drag_origin}
 	if id != inspected_atom:
 		for group in recognized:
@@ -292,9 +290,12 @@ func _finish_drag(point: Vector2) -> void:
 			_end_drag()
 		return
 	elif not drag_moved and target_id == dragging:
-		inspect_atom(target_id, double_click)
+		var same_atom := inspected_atom == target_id
+		var close_inspection := same_atom and show_all_shells
+		inspect_atom(-1 if close_inspection else target_id, same_atom and not close_inspection)
 		_end_drag()
-		atom_inspected.emit(target_id, show_all_shells)
+		if not close_inspection:
+			atom_inspected.emit(target_id, show_all_shells)
 		return
 	_end_drag()
 

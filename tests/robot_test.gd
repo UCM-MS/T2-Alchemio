@@ -24,23 +24,35 @@ func run() -> void:
 		check(not ability.is_empty() and not names.has(ability.get("name")), "Each molecule has a distinct module")
 		names[ability.get("name")] = true
 
-	game.inventory.credit({"hydrogen": 1, "oxygen": 1, "water": 1, "H": 1})
-	game._show_robot()
+	game.inventory.credit({"oxygen": 1, "water": 1, "H": 1})
+	var garage: Button = game.laboratory.find_child("GarageButton", true, false)
+	garage.pressed.emit()
 	var dialog = game.robot_dialog
-	var drag := {"type": "laboratory_portion", "id": "H", "inventory": game.inventory}
+	check(dialog.visible and dialog.cards.get_child_count() == Abilities.MODULES.size(), "Laboratory opens a garage with every ability")
+	var drag := {"garage": dialog, "id": "H"}
 	check(arena.controls_blocked and not dialog._can_drop_module(Vector2.ZERO, drag), "Robot dialog pauses collection and rejects an atom")
 	drag.id = "hydrogen"
-	check(dialog._can_drop_module(Vector2.ZERO, drag), "Molecule can be dropped into robot slot")
+	check(not dialog._can_drop_module(Vector2.ZERO, drag) and dialog.cards.get_node("hydrogen").disabled, "An undiscovered molecule remains locked")
+	check(not game.inventory.equip_robot_module("oxygen", game.research.researched), "Stock alone does not unlock an ability")
+	game.research.discover("hydrogen")
+	game.research.discover("oxygen")
+	game.research.discover("water")
+	dialog._refresh()
+	check(dialog._can_drop_module(Vector2.ZERO, drag) and not dialog.cards.get_node("hydrogen").disabled, "A discovered molecule is available without stock")
 	dialog._drop_module(Vector2.ZERO, drag)
-	check(game.inventory.robot_module == "hydrogen" and game.inventory.stock.hydrogen == 0, "Slot reserves one molecule")
+	check(game.inventory.robot_module == "hydrogen" and game.inventory.stock.hydrogen == 0, "Equipping the unlocked ability consumes no stock")
 	var save: Dictionary = game.save_service.snapshot(game.inventory, game.research)
-	var restored: Dictionary = game.save_service.validate(save)
+	var restored: Dictionary = game.save_service.validate(JSON.parse_string(JSON.stringify(save)))
 	check(restored.get("robot_module") == "hydrogen" and restored.inventory.hydrogen == 0, "Save restores the module without duplicating stock")
+	save.version = 4
+	save.inventory.hydrogen = 1
+	restored = game.save_service.validate(save)
+	check(restored.get("robot_module") == "hydrogen" and restored.inventory.hydrogen == 1, "Legacy equipped portion returns to the available stock")
 	save.robot_module = "hydrogen_peroxide"
 	save.inventory.hydrogen_peroxide = 1
 	restored = game.save_service.validate(save)
 	check(restored.get("robot_module") == "" and restored.inventory.hydrogen_peroxide == 1, "An old double-hook module returns its peroxide to stock")
-	check(not game.inventory.equip_robot_module("hydrogen_peroxide"), "Double hook can't be equipped")
+	check(not game.inventory.equip_robot_module("hydrogen_peroxide", game.research.researched), "Double hook can't be equipped")
 	dialog.hide()
 	check(not arena.controls_blocked, "Closing Robot returns player controls")
 
@@ -55,7 +67,7 @@ func run() -> void:
 	check(arena.collector.hook_equipped and not arena.collector.hook_casting, "Equipped hook displays the resting hand")
 	check(arena.activate_ability() and arena.ability_cooldown == 2.5, "Hook starts a 2.5-second cooldown")
 	game._process(0.0)
-	check(game.ability_label.text.contains("2.5 s") and game.ability_bar.max_value == 2.5, "Hook timer and progress bar use the short cooldown")
+	check(game.ability_icon.module_id == "hydrogen" and game.ability_icon.seconds == 2.5 and game.ability_icon.remaining_fraction == 1.0, "Hook timer starts with a fully shaded icon")
 	check(not arena.activate_ability(), "Cannot cast twice during cooldown")
 	arena._advance_hook(0.25)
 	check(arena.hook_target == null and arena.hook_tip.distance_to(arena.collector.position) < 120.0, "The hand extends gradually")
@@ -132,7 +144,7 @@ func run() -> void:
 	arena._advance_bag(0.01)
 	check(first.position.distance_to(second.position) < arena.collector.bag.ATOM_RADIUS, "Bag particles pass through each other")
 
-	check(game.inventory.equip_robot_module("water") and game.inventory.stock.hydrogen == 1, "Swapping modules returns the earlier molecule")
+	check(game.inventory.equip_robot_module("water", game.research.researched) and game.inventory.stock.hydrogen == 0, "Switching modules preserves stock")
 	game._robot_module_changed()
 	check(not arena.activate_ability(), "Swapping modules keeps the current cooldown")
 	arena.ability_cooldown = 0.0
@@ -146,7 +158,7 @@ func run() -> void:
 	arena._unhandled_key_input(key)
 	check(atom.velocity.is_equal_approx(Vector2(-65.0, -18.0)) and ball.velocity.is_equal_approx(Vector2(-150.0, -25.0)), "Space activates the water pulse and reverses nearby atoms and black balls")
 	game._process(0.0)
-	check(game.ability_label.text.contains("5.0 s"), "Map displays the cooldown")
+	check(game.ability_icon.seconds == 5.0, "Map displays the cooldown")
 
 	arena.robot_module = "methane"
 	arena.ability_cooldown = 0.0
@@ -158,7 +170,7 @@ func run() -> void:
 	check(is_equal_approx(arena.collector.position.x - origin.x, arena.collector.SPEED * 0.2), "Speed module doubles steering speed")
 	check(is_equal_approx(arena.ability_cooldown, 4.9), "Cooldown ticks down while collecting")
 
-	check(game.inventory.equip_robot_module("oxygen") and game.inventory.stock.water == 1, "Equipping oxygen returns water to stock")
+	check(game.inventory.equip_robot_module("oxygen", game.research.researched) and game.inventory.stock.water == 1, "Equipping oxygen preserves water stock")
 	game._robot_module_changed()
 	arena.ability_cooldown = 0.0
 	origin = arena.collector.position
@@ -171,7 +183,7 @@ func run() -> void:
 	check(is_equal_approx(arena.collector.blink_elapsed, 0.21) and arena.collector.bag.modulate.a > 0.22 and arena.collector.bag.modulate.a < 1.0, "The same exchange timer drives the fade while the map runs")
 	arena._physics_process(0.21)
 	check(is_equal_approx(arena.collector.blink_elapsed, 0.42) and arena.collector.bag.modulate.a == 1.0, "The exchange ends with a fully visible robot")
-	check(game.inventory.unequip_robot_module() and game.inventory.stock.oxygen == 1, "Removing the module returns it to stock")
+	check(game.inventory.unequip_robot_module() and game.inventory.stock.oxygen == 1, "Unequipping preserves oxygen stock")
 
 	arena.robot_module = "ethanol"
 	arena.ability_cooldown = 0.0

@@ -2,6 +2,7 @@ extends MarginContainer
 signal new_collection_requested
 signal progress_changed
 signal menu_requested
+signal garage_requested
 signal experiment_completed(id: String, products: Dictionary)
 
 const UI = preload("res://scripts/workspace_ui.gd")
@@ -63,7 +64,14 @@ func _ready() -> void:
 	page.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var header := UI.row(page, 10)
 	var heading := UI.heading(header, "POKUSY A REAKCIE", "Laboratórium")
-	heading.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var garage := UI.button(header, "Garáž")
+	garage.name = "GarageButton"
+	garage.custom_minimum_size.x = 132
+	garage.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	garage.pressed.connect(func(): garage_requested.emit())
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(spacer)
 	var progress := UI.column(header, 4)
 	progress.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	progress_label = UI.label(progress, "", 14, UI.MUTED)

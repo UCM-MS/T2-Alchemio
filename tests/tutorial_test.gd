@@ -69,10 +69,12 @@ func run() -> void:
 	await next(guide)
 	click_atom(board, 0)
 	check(not guide.is_blocking(), "A single click does not skip the full-shell step")
-	click_atom(board, 0, true)
-	check(guide.is_blocking() and board.show_all_shells, "Double clicking oxygen shows both shells")
+	click_atom(board, 0)
+	check(guide.is_blocking() and board.show_all_shells, "A second ordinary click on the same oxygen shows both shells")
 	await capture("oxygen-layers")
 	await next(guide)
+	click_atom(board, 0)
+	check(board.inspected_atom == -1 and not board.show_all_shells, "A third click closes the electron shells")
 	drag(board_point(board, 0), board_point(board, 1), MOUSE_BUTTON_RIGHT)
 	check(guide.is_blocking() and board.graph.preview().products.is_empty(), "One bond triggers the seven-electron lesson without producing O2")
 	await next(guide)
@@ -185,9 +187,9 @@ func next(guide: Control) -> void:
 func click(target: Control) -> void:
 	click_point(target.get_global_rect().get_center())
 
-func click_atom(board: Control, id: int, double_click := false) -> void:
+func click_atom(board: Control, id: int) -> void:
 	var point := board_point(board, id)
-	mouse_button(point, MOUSE_BUTTON_LEFT, true, double_click)
+	mouse_button(point, MOUSE_BUTTON_LEFT, true)
 	mouse_button(point, MOUSE_BUTTON_LEFT, false)
 
 func board_point(board: Control, id: int) -> Vector2:
@@ -225,13 +227,12 @@ func drag(from: Vector2, to: Vector2, button: MouseButton) -> void:
 	root.push_input(motion, true)
 	mouse_button(to, button, false)
 
-func mouse_button(point: Vector2, button: MouseButton, pressed: bool, double_click := false) -> void:
+func mouse_button(point: Vector2, button: MouseButton, pressed: bool) -> void:
 	var event := InputEventMouseButton.new()
 	event.position = point
 	event.global_position = point
 	event.button_index = button
 	event.pressed = pressed
-	event.double_click = double_click
 	root.push_input(event, true)
 
 func capture(name: String) -> void:
