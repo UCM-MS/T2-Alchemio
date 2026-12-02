@@ -65,12 +65,53 @@ static func button(parent: Control, value: String) -> Button:
 	parent.add_child(node)
 	return node
 
+static func menu_button(parent: Control) -> Button:
+	var node := button(parent, "Menu")
+	node.name = "MenuButton"
+	node.tooltip_text = "Otvoriť menu (Esc)"
+	node.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	return node
+
 static func primary(node: Button) -> void:
 	node.add_theme_stylebox_override("normal", box(Color("#1c6267"), TEAL, 13, 9, 2))
 	node.add_theme_stylebox_override("hover", box(Color("#287b7d"), MINT, 13, 9, 2))
 	node.add_theme_stylebox_override("pressed", box(Color("#164b50"), TEAL, 13, 9, 2))
 	node.add_theme_color_override("font_color", TEXT)
 	node.add_theme_color_override("font_hover_color", Color.WHITE)
+
+static func confirmation(parent: Node, heading: String, message: String, accept_label: String) -> ConfirmationDialog:
+	var dialog := ConfirmationDialog.new()
+	style_menu_dialog(dialog)
+	dialog.title = heading
+	dialog.dialog_text = message
+	dialog.ok_button_text = accept_label
+	dialog.cancel_button_text = "Zrušiť"
+	parent.add_child(dialog)
+	return dialog
+
+static func style_menu_dialog(dialog: AcceptDialog) -> void:
+	dialog.exclusive = true
+	dialog.unresizable = true
+	var frame := box(PANEL, EDGE, 12, 0)
+	frame.expand_margin_top = 35.0
+	frame.expand_margin_left = 1.0
+	frame.expand_margin_right = 1.0
+	frame.expand_margin_bottom = 1.0
+	dialog.add_theme_stylebox_override("embedded_border", frame)
+	dialog.add_theme_stylebox_override("embedded_unfocused_border", frame)
+	dialog.add_theme_stylebox_override("panel", box(PANEL, EDGE, 0, 14, 0))
+	dialog.add_theme_constant_override("buttons_min_height", 36)
+
+static func exit_confirmation(parent: Node, message := "") -> ConfirmationDialog:
+	if OS.has_feature("web"):
+		message += ("\n" if not message.is_empty() else "") + "Hru znova spustíš obnovením stránky."
+	var dialog := confirmation(parent, "Ukončiť hru?", message, "Ukončiť hru")
+	dialog.confirmed.connect(func(): parent.get_tree().quit())
+	return dialog
+
+static func popup_confirmation(dialog: ConfirmationDialog) -> void:
+	dialog.popup_centered()
+	dialog.get_cancel_button().grab_focus()
 
 static func stock_card_style() -> StyleBoxFlat:
 	var style := box(Color("#214354"), Color("#3d6575"), 15, 11, 2)
@@ -114,7 +155,7 @@ static func page(parent: Control) -> VBoxContainer:
 	parent.add_child(margin)
 	return column(margin, 18)
 
-static func nav(parent: Control, active: String) -> Dictionary:
+static func nav(parent: Control, active: String, show_menu := false) -> Dictionary:
 	var bar := panel(parent, NAV, 12, 0)
 	bar.custom_minimum_size.y = 70
 	var style := box(NAV, EDGE, 0, 12, 0)
@@ -122,8 +163,18 @@ static func nav(parent: Control, active: String) -> Dictionary:
 	bar.add_theme_stylebox_override("panel", style)
 	var strip := row(bar, 16)
 	var brand := label(strip, "ALCHEMIO", 24, TEXT, true)
-	brand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var tabs := {}
+	if show_menu:
+		var actions := row(strip, 8)
+		tabs["Menu"] = menu_button(actions)
+		tabs["Pomoc"] = button(actions, "Pomoc")
+		tabs["Pomoc"].size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var space := Control.new()
+		space.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		space.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		strip.add_child(space)
+	else:
+		brand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for title in ["Hracia plocha", "Skladanie", "Laboratórium", "Kolekcia"]:
 		var tab := button(strip, title.to_upper())
 		tab.add_theme_font_size_override("font_size", 15)
@@ -156,6 +207,7 @@ static func tint(symbol: String) -> Color:
 		"H", "H₂": return Color("#e0e3e5")
 		"O", "O₂": return Color("#ff7474")
 		"C": return Color("#bac3cd")
+		"Mg", "MgO": return Color("#a6dfb0")
 	return MINT
 
 static func pigment(symbol: String) -> Color:
@@ -163,6 +215,7 @@ static func pigment(symbol: String) -> Color:
 		"H", "H₂": return Color("#56636d")
 		"O", "O₂": return Color("#542f39")
 		"C": return Color("#303c47")
+		"Mg", "MgO": return Color("#27423a")
 	return ACTIVE
 
 static func badge(parent: Control, symbol: String, diameter: int) -> Label:

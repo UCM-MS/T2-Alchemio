@@ -11,7 +11,9 @@ const Ball = preload("res://scripts/collection_ball.gd")
 const Bag = preload("res://scripts/collection_bag.gd")
 const Pickup = preload("res://scripts/collection_pickup.gd")
 const Abilities = preload("res://scripts/robot_abilities.gd")
+const TutorialContent = preload("res://scripts/tutorial_content.gd")
 const WORLD_SIZE := Vector2(2600, 1800)
+const TUTORIAL_WORLD_SIZE := Vector2(1280, 720)
 const GAS_SPEED := 155.0
 const ESCAPE_COOLDOWN := 0.85
 const SUCTION_BRAKING := 280.0
@@ -41,6 +43,8 @@ var ball_speed_multiplier := 1.0
 var following_mouse := false
 var pointer_position := Vector2.ZERO
 var available_elements: Array[String] = ["H", "O"]
+var tutorial_mode := false
+var arena_size := WORLD_SIZE
 var balls: Array[Ball] = []
 var pickups: Array[Pickup] = []
 var ball_spawn_in: float
@@ -66,24 +70,54 @@ var hook_stow_openness := 0.25
 
 func _ready() -> void:
 	var data: Dictionary = Catalog.load_data()
-	capacity = int(data["collection"]["capacity"])
+	if tutorial_mode:
+		arena_size = TUTORIAL_WORLD_SIZE
+		available_elements = ["O"]
+	capacity = TutorialContent.OXYGEN_ATOMS if tutorial_mode else int(data["collection"]["capacity"])
 	collector = Collector.new()
 	collector.name = "Collector"
 	add_child(collector)
-	collector.position = WORLD_SIZE / 2
+	collector.position = arena_size / 2
 	collector.z_index = 1
 	ball_spawn_in = randf_range(4.0, 6.0)
 	get_window().focus_exited.connect(func(): following_mouse = false)
 	camera = Camera2D.new()
 	camera.limit_left = 0
 	camera.limit_top = 0
-	camera.limit_right = int(WORLD_SIZE.x)
-	camera.limit_bottom = int(WORLD_SIZE.y)
+	camera.limit_right = int(arena_size.x)
+	camera.limit_bottom = int(arena_size.y)
 	collector.add_child(camera)
+	if tutorial_mode:
+		_spawn_tutorial_atoms(data.elements)
+	else:
+		_spawn_regular_atoms(data.elements)
+		_add_pickup(Pickup.Kind.BAG, Vector2(-216, -94))
+		_add_pickup(Pickup.Kind.HEAL, Vector2(224, 118))
+	cargo_changed.emit(cargo.duplicate(true), capacity)
+	health_changed.emit(lives)
+	queue_redraw()
+
+func _spawn_tutorial_atoms(elements: Array) -> void:
+	var oxygen: Dictionary
+	for element in elements:
+		if element.id == "O":
+			oxygen = element
+			break
+	var offsets := [Vector2(132, -50), Vector2(-177, -74), Vector2(0, 145)]
+	var drifts := [Vector2(12, -28), Vector2(-19, 20), Vector2(24, 15)]
+	for i in TutorialContent.OXYGEN_ATOMS:
+		var atom := Atom.new()
+		atom.configure(i, oxygen)
+		atom.position = collector.position + offsets[i]
+		atom.velocity = drifts[i]
+		add_child(atom)
+		free_atoms[i] = atom
+
+func _spawn_regular_atoms(elements: Array) -> void:
 	# Spawn in world coordinates, independently of the window and camera.
 	for i in 48:
 		var atom := Atom.new()
-		atom.configure(i, data["elements"][i % 2])
+		atom.configure(i, elements[i % 2])
 		atom.position = Vector2(220 + (i % 8) * 305, 200 + floori(i / 8.0) * 280)
 		# Lighter particles drift faster at the same temperature.
 		var speed := GAS_SPEED * randf_range(0.85, 1.15) / sqrt(atom.relative_mass)
@@ -95,7 +129,7 @@ func _ready() -> void:
 	free_atoms[1].position = collector.position + Vector2(-110, 15)
 	free_atoms[0].velocity = Vector2(0.16, -1.0).normalized() * free_atoms[0].velocity.length()
 	free_atoms[1].velocity = Vector2(-0.16, 1.0).normalized() * free_atoms[1].velocity.length()
-	for element in data.elements:
+	for element in elements:
 		if element.id != "C" or element.id not in available_elements:
 			continue
 		var origin := Vector2(330, 325)
@@ -107,11 +141,6 @@ func _ready() -> void:
 			add_child(atom)
 			free_atoms[first_id + i] = atom
 		free_atoms[first_id].position = collector.position + Vector2(0, 130)
-	_add_pickup(Pickup.Kind.BAG, Vector2(-216, -94))
-	_add_pickup(Pickup.Kind.HEAL, Vector2(224, 118))
-	cargo_changed.emit(cargo.duplicate(true), capacity)
-	health_changed.emit(lives)
-	queue_redraw()
 
 func handle_map_input(event: InputEvent) -> void:
 	if not active or controls_blocked:
@@ -173,7 +202,7 @@ func activate_ability() -> bool:
 		"blink":
 			var origin := collector.position
 			collector.position += forward * float(ability.reach)
-			collector.move_in_arena(Vector2.ZERO, 0.0, WORLD_SIZE)
+			collector.move_in_arena(Vector2.ZERO, 0.0, arena_size)
 			collector.start_blink(origin)
 			shield_left = ability.get("shield", 0.0)
 			collector.shielded = shield_left > 0.0
@@ -268,7 +297,7 @@ func _hook_drop_position() -> Vector2:
 				side = -side
 			drop = collector.position + side * distance
 	var padding := Vector2.ONE * radius
-	return drop.clamp(padding, WORLD_SIZE - padding)
+	return drop.clamp(padding, arena_size - padding)
 
 func _stow_hook() -> void:
 	hook_target = null
@@ -303,8 +332,9 @@ func _refresh_ability_effects() -> void:
 func _physics_process(delta: float) -> void:
 	if not active or controls_blocked:
 		return
-	collection_time += delta
-	ball_speed_multiplier = 1.0 + floorf(collection_time / BALL_SPEED_UP_INTERVAL) * BALL_SPEED_UP_STEP
+	if not tutorial_mode:
+		collection_time += delta
+		ball_speed_multiplier = 1.0 + floorf(collection_time / BALL_SPEED_UP_INTERVAL) * BALL_SPEED_UP_STEP
 	ability_cooldown = maxf(0.0, ability_cooldown - delta)
 	boost_left = maxf(0.0, boost_left - delta)
 	shield_left = maxf(0.0, shield_left - delta)
@@ -320,7 +350,7 @@ func _physics_process(delta: float) -> void:
 		var offset: Vector2 = target - collector.position
 		direction = (offset / (Collector.SPEED * delta * speed_multiplier)).limit_length()
 	var previous_position := collector.position
-	collector.move_in_arena(direction, delta * speed_multiplier, WORLD_SIZE)
+	collector.move_in_arena(direction, delta * speed_multiplier, arena_size)
 	collector.aim_at(get_global_mouse_position())
 	if delta > 0.0:
 		collector.advance_blink(delta)
@@ -338,6 +368,8 @@ func _physics_process(delta: float) -> void:
 		var atom: Atom = free_atoms[id]
 		if atom.suction_phase != Atom.SuctionPhase.BRAKING and collector.reaches_intake(atom.position, Atom.RADIUS):
 			collect_atom(id)
+			if controls_blocked:
+				break
 
 func _advance_free_atoms(delta: float, robot_motion: Vector2 = Vector2.ZERO) -> void:
 	var suction_sources: Dictionary[int, Vector2] = {}
@@ -384,7 +416,7 @@ func _step_atom_suction(atom: Atom, airflow: Vector2, delta: float) -> void:
 
 func _reflect_at_walls(atom: Atom) -> void:
 	var padding := Vector2.ONE * Atom.RADIUS
-	var clamped := atom.position.clamp(padding, WORLD_SIZE - padding)
+	var clamped := atom.position.clamp(padding, arena_size - padding)
 	var overflow := atom.position - clamped
 	if overflow.x * atom.velocity.x > 0.0:
 		atom.velocity.x = -atom.velocity.x
@@ -393,12 +425,13 @@ func _reflect_at_walls(atom: Atom) -> void:
 	atom.position = clamped
 
 func _advance_balls(delta: float) -> void:
-	var spawn_rate := minf(MAX_BALL_SPAWN_RATE, 1.0 + collection_time * BALL_SPAWN_RATE_PER_SECOND)
-	ball_spawn_in -= delta * spawn_rate
-	if ball_spawn_in <= 0.0:
-		_spawn_ball()
-		ball_spawn_in = randf_range(4.5, 7.2)
-	var bounds := Rect2(Vector2.ZERO, WORLD_SIZE).grow(65.0)
+	if not tutorial_mode:
+		var spawn_rate := minf(MAX_BALL_SPAWN_RATE, 1.0 + collection_time * BALL_SPAWN_RATE_PER_SECOND)
+		ball_spawn_in -= delta * spawn_rate
+		if ball_spawn_in <= 0.0:
+			_spawn_ball()
+			ball_spawn_in = randf_range(4.5, 7.2)
+	var bounds := Rect2(Vector2.ZERO, arena_size).grow(65.0)
 	for index in range(balls.size() - 1, -1, -1):
 		var ball := balls[index]
 		if ball == hook_target:
@@ -412,7 +445,7 @@ func _advance_balls(delta: float) -> void:
 			balls.remove_at(index)
 			ball.hide()
 			ball.queue_free()
-		if hit_body and not hit_bag:
+		if not tutorial_mode and hit_body and not hit_bag:
 			lives = maxi(0, lives - 1)
 			health_changed.emit(lives)
 			if lives == 0:
@@ -425,19 +458,33 @@ func _spawn_ball() -> void:
 	var padding := Vector2.ONE * Ball.RADIUS
 	for attempt in 6:
 		var approach := Vector2.from_angle(randf_range(0.0, TAU))
-		var spawn := (collector.position + approach * randf_range(380.0, 555.0)).clamp(padding, WORLD_SIZE - padding)
+		var spawn := (collector.position + approach * randf_range(380.0, 555.0)).clamp(padding, arena_size - padding)
 		if spawn.distance_squared_to(collector.position) < 325.0 ** 2:
 			continue
 		var target := to_local(collector.bag.global_position) + approach.orthogonal() * randf_range(-90.0, 90.0)
 		if randf() < 0.45:
 			target = collector.position + approach.orthogonal() * randf_range(-45.0, 45.0)
-		var ball := Ball.new()
-		ball.position = spawn
-		ball.velocity = spawn.direction_to(target) * randf_range(145.0, 205.0)
-		ball.z_index = 2
-		add_child(ball)
-		balls.append(ball)
+		_add_ball(spawn, target, randf_range(145.0, 205.0))
 		return
+
+func spawn_tutorial_comet() -> void:
+	var target := to_local(collector.bag.global_position)
+	var behind := collector.position.direction_to(target)
+	var padding := Vector2.ONE * Ball.RADIUS
+	var spawn := (target + behind * 220.0).clamp(padding, arena_size - padding)
+	for angle in [-PI / 2.0, PI / 2.0]:
+		var candidate := (target + behind.rotated(angle) * 195.0).clamp(padding, arena_size - padding)
+		if candidate.distance_squared_to(target) > spawn.distance_squared_to(target):
+			spawn = candidate
+	_add_ball(spawn, target, 160.0)
+
+func _add_ball(spawn: Vector2, target: Vector2, speed: float) -> void:
+	var ball := Ball.new()
+	ball.position = spawn
+	ball.velocity = spawn.direction_to(target) * speed
+	ball.z_index = 2
+	add_child(ball)
+	balls.append(ball)
 
 func _add_pickup(kind: Pickup.Kind, offset: Vector2) -> void:
 	var pickup := Pickup.new()
@@ -455,7 +502,7 @@ func _advance_pickups(delta: float) -> void:
 			if pickup.respawn_left <= 0.0:
 				var offset := Vector2.from_angle(randf_range(0.0, TAU)) * randf_range(225.0, 360.0)
 				var padding := Vector2.ONE * Pickup.RADIUS
-				pickup.position = (collector.position + offset).clamp(padding, WORLD_SIZE - padding)
+				pickup.position = (collector.position + offset).clamp(padding, arena_size - padding)
 				pickup.show()
 			continue
 		if collector.position.distance_squared_to(pickup.position) > reach * reach:
@@ -497,6 +544,8 @@ func _advance_bag(delta: float) -> void:
 func collect_atom(id: int) -> bool:
 	if not active or cargo.size() >= capacity or not free_atoms.has(id):
 		return false
+	if tutorial_mode and controls_blocked:
+		return false
 	var atom: Atom = free_atoms[id]
 	if atom.suction_cooldown > 0.0 or atom == hook_target or atom.needs_suction_approach:
 		return false
@@ -520,6 +569,8 @@ func clear_cargo() -> void:
 func finish_collection() -> void:
 	if not active or cargo.is_empty():
 		return
+	if tutorial_mode and (controls_blocked or cargo.size() < capacity):
+		return
 	active = false
 	following_mouse = false
 	collection_finished.emit(cargo.duplicate(true))
@@ -531,7 +582,7 @@ func resume_collection() -> void:
 	cargo_changed.emit(cargo.duplicate(true), capacity)
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, WORLD_SIZE), UI.BG)
-	for x in range(20, int(WORLD_SIZE.x), 48):
-		for y in range(20, int(WORLD_SIZE.y), 48):
+	draw_rect(Rect2(Vector2.ZERO, arena_size), UI.BG)
+	for x in range(20, int(arena_size.x), 48):
+		for y in range(20, int(arena_size.y), 48):
 			draw_circle(Vector2(x, y), 1, Color(0.42, 0.59, 0.68, 0.16))

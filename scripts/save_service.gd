@@ -6,6 +6,7 @@ const REMOVED_SUBSTANCES := ["nitrogen", "ammonia"]
 const MAX_PORTIONS := 1000000000
 var path := "user://progress.json"
 var write_blocked := false
+var entry_stage := ""
 
 func snapshot(inventory: RefCounted, research: RefCounted) -> Dictionary:
 	var totals: Dictionary = inventory.stock.duplicate(true)
@@ -14,7 +15,7 @@ func snapshot(inventory: RefCounted, research: RefCounted) -> Dictionary:
 			totals[id] += container[id]
 	if not inventory.robot_module.is_empty():
 		totals[inventory.robot_module] += 1
-	return {
+	var data := {
 		"version": VERSION,
 		"inventory": totals,
 		"robot_module": inventory.robot_module,
@@ -22,6 +23,9 @@ func snapshot(inventory: RefCounted, research: RefCounted) -> Dictionary:
 		"completed_experiments": research.completed_experiments.keys(),
 		"legacy_carbon_unlocked": research.legacy_carbon_unlocked,
 	}
+	if not entry_stage.is_empty():
+		data["entry_stage"] = entry_stage
+	return data
 
 func validate(value: Variant) -> Dictionary:
 	if not value is Dictionary:
@@ -91,6 +95,7 @@ func validate(value: Variant) -> Dictionary:
 		if not RobotAbilities.MODULES.has(module) or totals.get(module, 0) < 1:
 			return {}
 		totals[module] -= 1
+	var saved_entry: Variant = value.get("entry_stage", "")
 	return {
 		"inventory": totals,
 		"robot_module": module,
@@ -98,6 +103,7 @@ func validate(value: Variant) -> Dictionary:
 		"available_elements": available,
 		"completed_experiments": completed,
 		"legacy_carbon_unlocked": legacy_carbon,
+		"entry_stage": saved_entry if saved_entry in ["tutorial", "collection"] else "",
 	}
 
 func _read(file_path: String) -> Variant:

@@ -12,7 +12,7 @@ Pri skladaní vody napríklad zistíš, čo vyjadruje vzorec H₂O a ako sú jej
 
 1. Stiahni si **Godot Engine 4.5.1** vo vydaní **Standard** pre svoj operačný systém a spusti editor. [Stiahnuť Godot 4.5.1](https://godotengine.org/download/archive/4.5.1-stable/)
 2. Ak máš projekt v archíve ZIP, rozbaľ ho. V správcovi projektov Godot klikni na **Import** a vyber súbor `project.godot` v priečinku s týmto README.
-3. Otvor importovaný projekt, počkaj na dokončenie importu a stlač **F5**. Pri prvom spustení sa otvorí mapa s atómami vodíka a kyslíka.
+3. Otvor importovaný projekt, počkaj na dokončenie importu a stlač **F5**. V hlavnom menu vyber **Nová hra** a spustí sa cvičenie. S uloženou hrou môžeš zvoliť **Pokračovať**.
 
 ### Z hotovej webovej verzie
 
@@ -24,6 +24,8 @@ Ak máš webový balík `Alchemio-alpha-A8-web.zip`, rozbaľ ho a otvor terminá
 Webový balík sa distribuuje samostatne. Ak máš iba zdrojové súbory z repozitára, hru spustíš prvým postupom.
 
 ## Ovládanie a prvý pokus
+
+V cvičení nazbieraš tri atómy kyslíka. Naučíš sa ovládať vysávač, vyhnúť sa kométe a preskúmať elektrónové vrstvy. Zostavíš O₂, presunieš ho do inventára a tretie O necháš na ploche. V cvičnom laboratóriu presunieš O₂ do atmosféry, dve porcie horčíka z police na stojan a modelovým ohrevom spustíš reakciu **2 Mg + O₂ → 2 MgO**. Po odobratí produktu začne bežný zber vodíka a kyslíka. Ak z hry odídeš počas cvičenia, pri pokračovaní sa cvičenie spustí od začiatku.
 
 Skús si ako prvú molekulu poskladať **vodu (H₂O)** a priviesť ju v laboratóriu do varu.
 
@@ -41,11 +43,12 @@ Pri ďalšom zbere skús spojiť dva atómy O dvojitou väzbou: potiahni medzi n
 | Zahodiť porciu v laboratóriu | Potiahni kartu zo zásoby na **Zahodiť 1 porciu**. |
 | Prečítať si o látke | Otvor **Kolekcia** a vyber objavenú látku. |
 | Vrátiť sa z laboratória na mapu | Zvoľ **Nový zber**. Obsah prístroja sa vráti do zásoby. |
+| Pozastaviť hru a otvoriť nastavenia | Klikni na **Menu** alebo stlač **Esc**. V menu nájdeš aj **Robot**, **Nová hra** a návrat do hlavného menu. |
 | Zobraziť návod | V ktorejkoľvek fáze klikni na **? Pomoc**. |
 
 ### Čo sa uloží po skončení hry?
 
-Hra automaticky ukladá objavy, zásobu látok a dokončené pokusy. Po opätovnom spustení s uloženým postupom sa otvorí laboratórium. Porcie z prístroja aj neodobraté plyny z výstupov nájdeš späť v zásobe. Rozpracovaný zber a rozostavané molekuly sa po ukončení hry stratia. Ak chceš začať úplne odznova, vyber **Nová hra** a potvrď vymazanie postupu.
+Hra automaticky ukladá objavy, zásobu látok a dokončené pokusy. Po opätovnom spustení s uloženým postupom sa otvorí laboratórium. Porcie z prístroja aj neodobraté plyny z výstupov nájdeš späť v zásobe. Rozpracovaný zber a rozostavané molekuly sa po ukončení hry stratia. Ak chceš začať úplne odznova, otvor **Menu**, vyber **Nová hra** a potvrď vymazanie postupu.
 
 Vo webovej verzii sa postup ukladá v prehliadači. Ak chceš pokračovať, použi rovnaký profil aj adresu vrátane portu. V súkromnom okne môže postup po zatvorení okna zaniknúť.
 

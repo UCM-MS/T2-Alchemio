@@ -44,13 +44,19 @@ func run_checks() -> void:
 	arena.collector.position = initial
 	arena._physics_process(0.1)
 	check(arena.collector.position == initial, "Releasing the mouse stops steering")
-	var reset: Button = main.map_page.find_child("ResetGameButton", true, false)
-	var reset_center := reset.get_global_rect().get_center()
-	map_click(reset_center, true)
+	var menu_button: Button = main.map_page.find_child("MenuButton", true, false)
+	var menu_center := menu_button.get_global_rect().get_center()
+	map_click(menu_center, true)
 	arena._physics_process(0.1)
-	check(arena.collector.position == initial, "Pressing the reset button does not steer")
-	map_click(reset_center, false)
-	main.reset_confirmation.hide()
+	check(arena.collector.position == initial, "Pressing the menu button does not steer")
+	map_click(menu_center, false)
+	check(main.pause_menu.visible and paused, "Map menu pauses the collection")
+	for button in main.pause_menu.find_children("*", "Button", true, false):
+		if button.text == "Nová hra":
+			button.pressed.emit()
+			break
+	check(main.reset_confirmation.visible and not paused, "New game is available from the menu and requires confirmation")
+	main.reset_confirmation.get_cancel_button().pressed.emit()
 	Input.action_press("move_right")
 	arena._physics_process(0.1)
 	Input.action_release("move_right")
