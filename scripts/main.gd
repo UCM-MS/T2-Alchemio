@@ -1,6 +1,7 @@
 extends Control
 const UI = preload("res://scripts/workspace_ui.gd")
 const MapScene = preload("res://scenes/collection_map.tscn")
+const CollectionMap = preload("res://scripts/collection_map.gd")
 const Inventory = preload("res://scripts/inventory.gd")
 const Research = preload("res://scripts/research.gd")
 const LabScene = preload("res://scenes/laboratory.tscn")
@@ -33,6 +34,8 @@ var preview_background: ColorRect
 var robot_dialog: AcceptDialog
 var ability_label: Label
 var ability_bar: ProgressBar
+var health_hearts: Array[Label] = []
+var collection_over: ColorRect
 
 func _ready() -> void:
 	TranslationServer.set_locale("sk")
@@ -50,43 +53,41 @@ func _ready() -> void:
 	screen = Control.new()
 	screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	screen.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	screen.theme = Theme.new()
-	screen.theme.default_font = load("res://assets/fonts/NotoSans.ttf")
-	screen.theme.default_font_size = 18
+	screen.theme = UI.theme()
 	hud.add_child(screen)
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color("244c50")
-	style.set_corner_radius_all(10)
-	style.content_margin_left = 24
-	style.content_margin_right = 24
-	style.content_margin_top = 12
-	style.content_margin_bottom = 12
-	screen.theme.set_stylebox("normal", "Button", style)
-	var hover := style.duplicate() as StyleBoxFlat
-	hover.bg_color = Color("326b68")
-	screen.theme.set_stylebox("hover", "Button", hover)
-	screen.theme.set_stylebox("pressed", "Button", hover)
 	map_page = Control.new()
 	map_page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	map_page.mouse_filter = Control.MOUSE_FILTER_STOP
 	map_page.gui_input.connect(func(event: InputEvent): collection_map.handle_map_input(event))
 	screen.add_child(map_page)
-	cargo_label = add_label(map_page, "", 22)
-	cargo_label.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	cargo_label.offset_left = -360
-	cargo_label.offset_right = -28
-	cargo_label.offset_top = 24
-	cargo_label.offset_bottom = 64
-	cargo_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	var ability_panel := UI.panel(map_page, UI.PANEL, 9, 10)
+	var map_nav := VBoxContainer.new()
+	map_nav.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	map_nav.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	map_page.add_child(map_nav)
+	UI.nav(map_nav, "Hracia plocha")
+	var ability_panel := UI.panel(map_page, UI.PANEL, 14, 17)
 	ability_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ability_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	ability_panel.offset_left = -320
-	ability_panel.offset_right = -28
-	ability_panel.offset_top = 64
-	var ability_column := UI.column(ability_panel, 5)
+	ability_panel.offset_right = -16
+	ability_panel.offset_top = 94
+	var ability_column := UI.column(ability_panel, 6)
 	ability_column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var health_row := UI.row(ability_column, 6)
+	health_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var health_title := UI.label(health_row, "ŽIVOTY", 13, UI.MUTED, true)
+	health_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for index in CollectionMap.MAX_LIVES:
+		health_hearts.append(UI.label(health_row, "♥", 21, Color("f47c89")))
+	UI.divider(ability_column)
+	var cargo_row := UI.row(ability_column, 8)
+	cargo_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var bag_title := UI.label(cargo_row, "VRECKO", 13, UI.MUTED, true)
+	bag_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cargo_label = UI.label(cargo_row, "", 15, UI.TEXT, true)
+	UI.divider(ability_column)
 	ability_label = UI.label(ability_column, "", 15, UI.MINT, true)
+	ability_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	ability_bar = ProgressBar.new()
 	ability_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ability_bar.show_percentage = false
@@ -95,11 +96,16 @@ func _ready() -> void:
 	ability_bar.add_theme_stylebox_override("background", UI.box(UI.EDGE, UI.EDGE, 3, 0))
 	ability_bar.add_theme_stylebox_override("fill", UI.box(UI.ACCENT, UI.ACCENT, 3, 0))
 	ability_column.add_child(ability_bar)
-	hint_label = add_label(map_page, "", 16, Color("a5b4cb"))
-	hint_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	hint_label.offset_left = 28
-	hint_label.offset_top = -94
-	hint_label.offset_bottom = -24
+	var hint_panel := UI.panel(map_page, UI.PANEL, 11, 14)
+	hint_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hint_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	hint_panel.offset_left = 16
+	hint_panel.offset_right = 563
+	hint_panel.offset_top = -102
+	hint_panel.offset_bottom = -28
+	hint_label = UI.label(hint_panel, "", 13, UI.MUTED)
+	hint_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	finish_button = Button.new()
 	finish_button.text = "K skladaniu"
 	finish_button.focus_mode = Control.FOCUS_NONE
@@ -109,6 +115,7 @@ func _ready() -> void:
 	finish_button.offset_right = -28
 	finish_button.offset_top = -78
 	finish_button.offset_bottom = -28
+	UI.primary(finish_button)
 	_build_preview(screen)
 	laboratory = LabScene.instantiate()
 	laboratory.theme = UI.theme()
@@ -122,14 +129,9 @@ func _ready() -> void:
 	laboratory.new_game_requested.connect(_request_new_game)
 	laboratory.robot_requested.connect(_show_robot)
 	laboratory.hide()
-	collection_map = MapScene.instantiate()
-	collection_map.robot_module = inventory.robot_module
-	collection_map.available_elements = research.available_elements.duplicate()
-	collection_map.cargo_changed.connect(_update_cargo)
-	collection_map.collection_finished.connect(_show_handoff)
-	finish_button.pressed.connect(collection_map.finish_collection)
-	add_child(collection_map)
+	_start_collection_map()
 	_build_save_controls()
+	_build_collection_over()
 	robot_dialog = RobotDialog.new()
 	robot_dialog.theme = UI.theme()
 	screen.add_child(robot_dialog)
@@ -141,7 +143,7 @@ func _ready() -> void:
 	var notice_screen := Control.new()
 	notice_screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	notice_screen.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	notice_screen.theme = screen.theme
+	notice_screen.theme = UI.theme()
 	notice_layer.add_child(notice_screen)
 	discovery_notice = DiscoveryNotice.new()
 	notice_screen.add_child(discovery_notice)
@@ -178,7 +180,8 @@ func _process(_delta: float) -> void:
 	var remaining: float = collection_map.ability_cooldown
 	ability_label.text = "Medzerník  ·  %s  ·  %s" % [
 		ability.name, "pripravené" if remaining <= 0.0 else "%.1f s" % remaining]
-	ability_bar.value = Abilities.COOLDOWN - remaining
+	ability_bar.max_value = collection_map.ability_cooldown_total if remaining > 0.0 else Abilities.cooldown_for(ability)
+	ability_bar.value = ability_bar.max_value - remaining
 
 func _show_robot() -> void:
 	robot_dialog.show_for(inventory, research.catalog)
@@ -193,31 +196,31 @@ func _robot_dialog_visibility_changed() -> void:
 	collection_map.following_mouse = false
 
 func _build_save_controls() -> void:
-	save_label = add_label(screen, "", 13, Color("a5b4cb"))
+	save_label = add_label(screen, "", 10, Color("a5b4cb"))
 	save_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	save_label.offset_left = -700
 	save_label.offset_right = -25
-	save_label.offset_top = -24
+	save_label.offset_top = -18
 	save_label.offset_bottom = -4
 	save_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	var reset_button := Button.new()
-	reset_button.text = "Nová hra"
-	map_page.add_child(reset_button)
-	reset_button.position = Vector2(28, 24)
+	var map_header := VBoxContainer.new()
+	map_header.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	map_header.position = Vector2(16, 86)
+	map_header.add_theme_constant_override("separation", 10)
+	map_page.add_child(map_header)
+	UI.label(map_header, "Zber atómov", 34, UI.TEXT, true)
+	var actions := UI.row(map_header, 8)
+	actions.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var reset_button := UI.button(actions, "Nová hra")
+	reset_button.name = "ResetGameButton"
 	reset_button.pressed.connect(_request_new_game)
 	map_help = HelpDialog.new()
 	screen.add_child(map_help)
-	var help_button := Button.new()
-	help_button.text = "? Pomoc"
-	help_button.position = Vector2(180, 24)
-	map_page.add_child(help_button)
-	var robot_button := Button.new()
-	robot_button.text = "Robot"
+	var help_button := UI.button(actions, "Pomoc")
+	var robot_button := UI.button(actions, "Robot")
 	robot_button.focus_mode = Control.FOCUS_NONE
-	robot_button.position = Vector2(320, 24)
-	map_page.add_child(robot_button)
 	robot_button.pressed.connect(_show_robot)
-	help_button.pressed.connect(func(): map_help.open("Zber atómov", "Vysávač ovládaš pomocou WASD, šípok alebo podržaním ľavého tlačidla myši na mape. Oranžový otvor mieri za kurzorom a nasáva atómy do vrecka. Naraz ich unesie %d.\n\nČierna guľa môže vrecko roztrhnúť. Atómy, ktoré vyletia cez trhlinu, môžeš znova nazbierať.\n\nTlačidlo K skladaniu otvorí pracovnú plochu, kde spojíš atómy chemickými väzbami. Pred dokončením sa môžeš vrátiť k zberu. Rozpracovaný zber a skladanie sa po zatvorení hry neobnovia." % collection_map.capacity))
+	help_button.pressed.connect(func(): map_help.open("Zber atómov", "Pohybuj sa pomocou WASD, šípok alebo podržaním ľavého tlačidla myši. Oranžový otvor mieri za kurzorom a nasáva atómy do vrecka. Naraz ich unesie %d.\n\nČierna guľa roztrhne vrecko alebo pri zásahu do robota odoberie srdce. Zelený kríž obnoví jedno srdce. Modré vrecko nahradí poškodené vrecko a všetky atómy z neho si ponecháš. Čierne gule sa každých 10 sekúnd zrýchlia a postupne pribúdajú častejšie.\n\nTlačidlo K skladaniu otvorí pracovnú plochu, kde spojíš atómy chemickými väzbami. Pred dokončením sa môžeš vrátiť k zberu. Rozpracovaný zber a skladanie sa po zatvorení hry neobnovia." % collection_map.capacity))
 	reset_confirmation = ConfirmationDialog.new()
 	reset_confirmation.exclusive = true
 	reset_confirmation.title = "Nová hra?"
@@ -270,12 +273,18 @@ func _build_preview(target: Control) -> void:
 	preview_page.hide()
 	target.add_child(preview_page)
 	preview_page.board.graph.configure_elements(research.available_elements)
-	preview_page.assembly_goal.text = research.assembly_goal()
+	preview_page.configure_goals(research)
 	preview_page.return_requested.connect(_return_to_map)
 	preview_page.completed.connect(_assembly_completed)
 	preview_page.new_collection_requested.connect(_new_collection)
 	preview_page.collection_requested.connect(_open_collection)
+	preview_page.discovery_requested.connect(_open_discovery)
+	preview_page.unstable_completed.connect(_record_unstable_discovery)
 	preview_page.board.changed.connect(_discover_assembly)
+
+func _record_unstable_discovery(id: String) -> void:
+	if research.discover(id):
+		_save_progress()
 
 func _open_collection() -> void:
 	laboratory.discovery.origin_tab = "Skladanie"
@@ -326,14 +335,17 @@ func _assembly_completed(result: Dictionary) -> void:
 	_save_progress()
 
 func _new_collection() -> void:
-	if not preview_page.board.graph.finalized:
+	if not preview_page.board.graph.finalized and collection_map.lives > 0:
 		return
 	laboratory._reset_experiment()
 	laboratory.close_dialogs()
 	inventory.return_sample()
 	laboratory.hide()
 	reward_claimed = false
+	assembly_atoms.clear()
 	var remaining: float = collection_map.ability_cooldown
+	var cooldown_total: float = collection_map.ability_cooldown_total
+	finish_button.pressed.disconnect(collection_map.finish_collection)
 	remove_child(collection_map)
 	collection_map.queue_free()
 	screen.remove_child(preview_page)
@@ -341,17 +353,50 @@ func _new_collection() -> void:
 	preview_background.hide()
 	_build_preview(screen)
 	map_page.show()
+	collection_over.hide()
+	_start_collection_map(remaining, cooldown_total)
+	_save_progress()
+
+func _start_collection_map(remaining := 0.0, cooldown_total := Abilities.COOLDOWN) -> void:
 	collection_map = MapScene.instantiate()
 	collection_map.robot_module = inventory.robot_module
 	collection_map.ability_cooldown = remaining
+	collection_map.ability_cooldown_total = cooldown_total
 	collection_map.available_elements = research.available_elements.duplicate()
 	collection_map.cargo_changed.connect(_update_cargo)
 	collection_map.collection_finished.connect(_show_handoff)
-	for connection in finish_button.pressed.get_connections():
-		finish_button.pressed.disconnect(connection.callable)
+	collection_map.health_changed.connect(_update_health)
+	collection_map.robot_destroyed.connect(_show_collection_over)
 	finish_button.pressed.connect(collection_map.finish_collection)
 	add_child(collection_map)
-	_save_progress()
+
+func _update_health(lives: int) -> void:
+	for index in health_hearts.size():
+		health_hearts[index].text = "♥" if index < lives else "♡"
+		health_hearts[index].add_theme_color_override("font_color", Color("f47c89") if index < lives else Color("8c7183"))
+
+func _build_collection_over() -> void:
+	collection_over = ColorRect.new()
+	collection_over.color = Color(0.035, 0.07, 0.10, 0.80)
+	collection_over.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	map_page.add_child(collection_over)
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	collection_over.add_child(center)
+	var card := UI.panel(center, UI.PANEL, 22, 18)
+	var contents := UI.column(card, 14)
+	UI.label(contents, "Koniec zberu", 29, UI.TEXT, true)
+	UI.label(contents, "Robot prišiel o všetkých päť sŕdc.", 15, UI.MUTED)
+	var retry := UI.button(contents, "Začať nový zber")
+	retry.name = "RetryCollection"
+	UI.primary(retry)
+	retry.pressed.connect(_new_collection)
+	collection_over.hide()
+
+func _show_collection_over() -> void:
+	finish_button.disabled = true
+	map_help.hide()
+	collection_over.show()
 
 func _update_cargo(atoms: Array[Dictionary], capacity: int) -> void:
 	var counts := {}

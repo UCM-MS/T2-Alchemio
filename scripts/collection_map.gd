@@ -1,38 +1,68 @@
 extends Node2D
 signal cargo_changed(atoms: Array[Dictionary], capacity: int)
 signal collection_finished(atoms: Array[Dictionary])
+signal health_changed(lives: int)
+signal robot_destroyed
 const Catalog = preload("res://scripts/catalog.gd")
+const UI = preload("res://scripts/workspace_ui.gd")
 const Atom = preload("res://scripts/atom.gd")
 const Collector = preload("res://scripts/collector.gd")
 const Ball = preload("res://scripts/collection_ball.gd")
 const Bag = preload("res://scripts/collection_bag.gd")
+const Pickup = preload("res://scripts/collection_pickup.gd")
 const Abilities = preload("res://scripts/robot_abilities.gd")
 const WORLD_SIZE := Vector2(2600, 1800)
 const GAS_SPEED := 155.0
 const ESCAPE_COOLDOWN := 0.85
+const SUCTION_BRAKING := 280.0
+const SUCTION_ACCELERATION := 1100.0
+const MAX_LIVES := 5
+const PICKUP_RESPAWN_TIME := 18.0
+const BALL_SPEED_UP_INTERVAL := 10.0
+const BALL_SPEED_UP_STEP := 0.08
+const BALL_SPAWN_RATE_PER_SECOND := 0.015
+const MAX_BALL_SPAWN_RATE := 3.0
+const HOOK_CAST_TIME := 1.05
+const HOOK_GRIP_TIME := 0.13
+const HOOK_PULL_TIME := 0.85
+const HOOK_STOW_TIME := 0.42
+const HOOK_DROP_DISTANCE := 102.0
+const HOOK_RELEASE_SPEED := 32.0
+enum HookPhase { IDLE, CAST, GRIP, PULL, STOW }
 var collector: Collector
 var camera: Camera2D
 var free_atoms: Dictionary = {}
 var cargo: Array[Dictionary] = []
 var capacity: int
 var active := true
+var lives := MAX_LIVES
+var collection_time := 0.0
+var ball_speed_multiplier := 1.0
 var following_mouse := false
 var pointer_position := Vector2.ZERO
 var available_elements: Array[String] = ["H", "O"]
 var balls: Array[Ball] = []
+var pickups: Array[Pickup] = []
 var ball_spawn_in: float
 var robot_module := ""
 var controls_blocked := false
 var ability_cooldown := 0.0
+var ability_cooldown_total := Abilities.COOLDOWN
 var boost_left := 0.0
 var shield_left := 0.0
 var pulse_left := 0.0
+var hook_phase := HookPhase.IDLE
 var hook_tip := Vector2.ZERO
 var hook_direction := Vector2.ZERO
 var hook_distance_left := 0.0
+var hook_cast_speed := 0.0
 var hook_width := 0.0
-var hook_hits_left := 0
-var hook_targets: Array[int] = []
+var hook_elapsed := 0.0
+var hook_retract_start := Vector2.ZERO
+var hook_grip_offset := Vector2.ZERO
+var hook_target: Node2D
+var hook_stow_duration := HOOK_STOW_TIME
+var hook_stow_openness := 0.25
 
 func _ready() -> void:
 	var data: Dictionary = Catalog.load_data()
@@ -77,7 +107,10 @@ func _ready() -> void:
 			add_child(atom)
 			free_atoms[first_id + i] = atom
 		free_atoms[first_id].position = collector.position + Vector2(0, 130)
+	_add_pickup(Pickup.Kind.BAG, Vector2(-216, -94))
+	_add_pickup(Pickup.Kind.HEAL, Vector2(224, 118))
 	cargo_changed.emit(cargo.duplicate(true), capacity)
+	health_changed.emit(lives)
 	queue_redraw()
 
 func handle_map_input(event: InputEvent) -> void:
@@ -101,20 +134,26 @@ func activate_ability() -> bool:
 	if not active or controls_blocked or ability_cooldown > 0.0 or not Abilities.MODULES.has(robot_module):
 		return false
 	var ability: Dictionary = Abilities.MODULES[robot_module]
+	if ability.mode == "hook" and hook_phase != HookPhase.IDLE:
+		return false
 	var forward := Vector2.from_angle(collector.heading)
-	ability_cooldown = Abilities.COOLDOWN
+	ability_cooldown_total = Abilities.cooldown_for(ability)
+	ability_cooldown = ability_cooldown_total
 	match ability.mode:
 		"hook":
-			hook_tip = collector.position + forward * Collector.INTAKE_OFFSET
+			hook_phase = HookPhase.CAST
+			hook_elapsed = 0.0
+			hook_tip = collector.position + collector.hook_rest_offset()
 			hook_direction = forward
 			hook_distance_left = ability.reach
+			hook_cast_speed = hook_distance_left / HOOK_CAST_TIME
 			hook_width = ability.width
-			hook_hits_left = ability.count
 		"pulse":
 			pulse_left = 0.32
 			collector.pulse_radius = ability.radius
 			for atom: Atom in free_atoms.values():
 				if collector.position.distance_squared_to(atom.position) <= ability.radius ** 2:
+					atom.suction_phase = Atom.SuctionPhase.FREE
 					if atom.velocity.is_zero_approx():
 						atom.velocity = collector.position.direction_to(atom.position) * 115.0
 						if atom.velocity.is_zero_approx():
@@ -123,58 +162,149 @@ func activate_ability() -> bool:
 						atom.velocity = atom.velocity.rotated(ability.turn) * ability.speed
 			for ball in balls:
 				if collector.position.distance_squared_to(ball.position) <= ability.radius ** 2:
-					ball.velocity = ball.velocity.rotated(ability.turn) * ability.speed
+					if ball.velocity.is_zero_approx():
+						ball.velocity = collector.position.direction_to(ball.position) * 145.0 * ability.speed
+					else:
+						ball.velocity = ball.velocity.rotated(ability.turn) * ability.speed
 					ball.queue_redraw()
 		"boost":
 			boost_left = ability.duration
 			collector.suction_multiplier = ability.suction
 		"blink":
+			var origin := collector.position
 			collector.position += forward * float(ability.reach)
 			collector.move_in_arena(Vector2.ZERO, 0.0, WORLD_SIZE)
+			collector.start_blink(origin)
 			shield_left = ability.get("shield", 0.0)
 			collector.shielded = shield_left > 0.0
-			pulse_left = 0.16
-			collector.pulse_radius = 64.0
 	_refresh_ability_effects()
 	return true
 
 func _advance_hook(delta: float) -> void:
-	if cargo.size() >= capacity:
-		hook_targets.clear()
-	if hook_distance_left <= 0.0:
+	if hook_phase == HookPhase.IDLE:
 		return
-	var distance := minf(hook_distance_left, delta * 850.0)
-	var start := hook_tip
-	hook_tip += hook_direction * distance
-	hook_distance_left -= distance
-	var hits: Array[Atom] = []
-	for atom: Atom in free_atoms.values():
-		if atom.atom_id in hook_targets or atom.suction_cooldown > 0.0:
+	hook_elapsed += delta
+	match hook_phase:
+		HookPhase.CAST:
+			var distance := minf(hook_distance_left, delta * hook_cast_speed)
+			var next_tip := hook_tip + hook_direction * distance
+			hook_target = _find_hook_target(hook_tip, next_tip)
+			hook_tip = next_tip
+			hook_distance_left -= distance
+			if is_instance_valid(hook_target):
+				var radius := Atom.RADIUS if hook_target is Atom else Ball.RADIUS
+				hook_grip_offset = hook_direction * (radius + 4.0)
+				hook_retract_start = hook_target.position - hook_grip_offset
+				hook_phase = HookPhase.GRIP
+				hook_elapsed = 0.0
+			elif hook_distance_left <= 0.0:
+				_stow_hook()
+		HookPhase.GRIP:
+			var fraction := smoothstep(0.0, HOOK_GRIP_TIME, hook_elapsed)
+			hook_tip = hook_tip.lerp(hook_retract_start, fraction)
+			if hook_elapsed >= HOOK_GRIP_TIME:
+				hook_phase = HookPhase.PULL
+				hook_elapsed = 0.0
+		HookPhase.PULL:
+			if not is_instance_valid(hook_target):
+				_stow_hook()
+				return
+			var progress := minf(1.0, hook_elapsed / HOOK_PULL_TIME)
+			var fraction := lerpf(smoothstep(0.0, 1.0, progress), progress, 0.12)
+			var release_tip := _hook_drop_position() - hook_grip_offset
+			hook_tip = hook_retract_start.lerp(release_tip, fraction)
+			hook_target.position = hook_tip + hook_grip_offset
+			if hook_elapsed >= HOOK_PULL_TIME:
+				var direction := hook_retract_start.direction_to(release_tip)
+				if direction.is_zero_approx():
+					direction = -hook_direction
+				if hook_target is Atom:
+					var atom := hook_target as Atom
+					atom.velocity = direction * HOOK_RELEASE_SPEED
+					atom.suction_phase = Atom.SuctionPhase.FREE
+					atom.needs_suction_approach = true
+				else:
+					var ball := hook_target as Ball
+					ball.velocity = direction * HOOK_RELEASE_SPEED
+					ball.queue_redraw()
+				_stow_hook()
+		HookPhase.STOW:
+			var fraction := smoothstep(0.0, hook_stow_duration, hook_elapsed)
+			var rest := collector.position + collector.hook_rest_offset()
+			hook_tip = hook_retract_start.lerp(rest, fraction)
+			if hook_elapsed >= hook_stow_duration:
+				hook_phase = HookPhase.IDLE
+
+func _find_hook_target(start: Vector2, end: Vector2) -> Node2D:
+	var nearest: Node2D
+	var nearest_distance := start.distance_to(end)
+	for particle: Node2D in free_atoms.values() + balls:
+		if particle is Atom and (particle as Atom).suction_cooldown > 0.0:
 			continue
-		var closest := Geometry2D.get_closest_point_to_segment(atom.position, start, hook_tip)
-		if closest.distance_squared_to(atom.position) <= (hook_width + Atom.RADIUS) ** 2:
-			hits.append(atom)
-	hits.sort_custom(func(first: Atom, second: Atom) -> bool:
-		return start.distance_squared_to(first.position) < start.distance_squared_to(second.position))
-	for i in mini(hits.size(), hook_hits_left):
-		hook_targets.append(hits[i].atom_id)
-		hook_hits_left -= 1
-	if hook_hits_left == 0:
-		hook_distance_left = 0.0
+		var radius := hook_width + (Atom.RADIUS if particle is Atom else Ball.RADIUS)
+		var offset := particle.position - start
+		var along := offset.dot(hook_direction)
+		var side := offset.cross(hook_direction)
+		if absf(side) > radius:
+			continue
+		var half_chord := sqrt(radius * radius - side * side)
+		var entry := maxf(0.0, along - half_chord)
+		if along + half_chord >= 0.0 and entry <= nearest_distance:
+			nearest = particle
+			nearest_distance = entry
+	return nearest
+
+func _hook_drop_position() -> Vector2:
+	var current_offset := hook_retract_start + hook_grip_offset - collector.position
+	var distance := clampf(current_offset.length(), 76.0, HOOK_DROP_DISTANCE)
+	var drop := collector.position + hook_direction * distance
+	var radius := Atom.RADIUS
+	if hook_target is Ball:
+		radius = Ball.RADIUS
+		var bag_center := to_local(collector.bag.global_position)
+		if drop.distance_squared_to(bag_center) <= (Bag.RADIUS + Ball.RADIUS + 4.0) ** 2:
+			var side := Vector2.from_angle(collector.heading).orthogonal()
+			if side.dot(hook_direction) < 0.0:
+				side = -side
+			drop = collector.position + side * distance
+	var padding := Vector2.ONE * radius
+	return drop.clamp(padding, WORLD_SIZE - padding)
+
+func _stow_hook() -> void:
+	hook_target = null
+	hook_retract_start = hook_tip
+	var rest := collector.position + collector.hook_rest_offset()
+	hook_stow_duration = clampf(hook_tip.distance_to(rest) / 360.0, HOOK_STOW_TIME, 1.2)
+	hook_stow_openness = 1.0 if hook_phase == HookPhase.CAST else 0.05
+	hook_elapsed = 0.0
+	hook_phase = HookPhase.STOW
 
 func _refresh_ability_effects() -> void:
-	collector.hook_points.clear()
-	if hook_distance_left > 0.0:
-		collector.hook_points.append(to_global(hook_tip))
-	for id in hook_targets:
-		if free_atoms.has(id):
-			collector.hook_points.append(free_atoms[id].global_position)
+	var ability: Dictionary = Abilities.MODULES.get(robot_module, {})
+	collector.hook_equipped = ability.get("mode") == "hook"
+	collector.hook_casting = hook_phase != HookPhase.IDLE
+	collector.hook_hand_position = to_global(hook_tip)
+	collector.hook_hand_heading = hook_direction.angle()
+	collector.hook_openness = 0.25
+	match hook_phase:
+		HookPhase.CAST:
+			collector.hook_openness = lerpf(0.25, 1.0, minf(hook_elapsed / 0.24, 1.0))
+		HookPhase.GRIP:
+			collector.hook_openness = lerpf(1.0, 0.05, smoothstep(0.0, HOOK_GRIP_TIME, hook_elapsed))
+		HookPhase.PULL:
+			collector.hook_openness = 0.05
+		HookPhase.STOW:
+			var fraction := smoothstep(0.0, hook_stow_duration, hook_elapsed)
+			collector.hook_hand_heading = lerp_angle(hook_direction.angle(), collector.heading, fraction)
+			collector.hook_openness = lerpf(hook_stow_openness, 0.25, fraction)
 	collector.pulse_fraction = pulse_left / 0.32
 	collector.queue_redraw()
 
 func _physics_process(delta: float) -> void:
 	if not active or controls_blocked:
 		return
+	collection_time += delta
+	ball_speed_multiplier = 1.0 + floorf(collection_time / BALL_SPEED_UP_INTERVAL) * BALL_SPEED_UP_STEP
 	ability_cooldown = maxf(0.0, ability_cooldown - delta)
 	boost_left = maxf(0.0, boost_left - delta)
 	shield_left = maxf(0.0, shield_left - delta)
@@ -189,33 +319,68 @@ func _physics_process(delta: float) -> void:
 		var target := get_global_transform_with_canvas().affine_inverse() * pointer_position
 		var offset: Vector2 = target - collector.position
 		direction = (offset / (Collector.SPEED * delta * speed_multiplier)).limit_length()
+	var previous_position := collector.position
 	collector.move_in_arena(direction, delta * speed_multiplier, WORLD_SIZE)
 	collector.aim_at(get_global_mouse_position())
 	if delta > 0.0:
+		collector.advance_blink(delta)
 		_advance_hook(delta)
-		_advance_free_atoms(delta)
+		_advance_free_atoms(delta, collector.position - previous_position)
 		_advance_balls(delta)
+		if not active:
+			return
 		_advance_bag(delta)
+		_advance_pickups(delta)
 		_refresh_ability_effects()
 	if cargo.size() >= capacity:
 		return
 	for id in free_atoms.keys():
-		if collector.reaches_intake(free_atoms[id].position, Atom.RADIUS):
+		var atom: Atom = free_atoms[id]
+		if atom.suction_phase != Atom.SuctionPhase.BRAKING and collector.reaches_intake(atom.position, Atom.RADIUS):
 			collect_atom(id)
 
-func _advance_free_atoms(delta: float) -> void:
+func _advance_free_atoms(delta: float, robot_motion: Vector2 = Vector2.ZERO) -> void:
+	var suction_sources: Dictionary[int, Vector2] = {}
+	var previous_position := collector.position - robot_motion
 	for atom: Atom in free_atoms.values():
-		atom.suction_cooldown = maxf(0.0, atom.suction_cooldown - delta)
-		if atom.atom_id in hook_targets:
-			var goal := collector.position + Vector2.from_angle(collector.heading) * (Collector.INTAKE_OFFSET + 6.0)
-			atom.position = atom.position.move_toward(goal, 720.0 * delta)
-			_reflect_at_walls(atom)
+		if atom == hook_target:
 			continue
+		atom.suction_cooldown = maxf(0.0, atom.suction_cooldown - delta)
 		var airflow := Vector2.ZERO if atom.suction_cooldown > 0.0 else collector.suction_velocity(atom.position)
-		atom.position += (atom.velocity + airflow) * delta
+		if atom.needs_suction_approach:
+			# The robot has to close the distance itself; the drifting atom alone cannot start suction.
+			var moved_closer := collector.position.distance_squared_to(atom.position) < previous_position.distance_squared_to(atom.position)
+			var near_intake := not airflow.is_zero_approx() or collector.reaches_intake(atom.position, Atom.RADIUS)
+			if moved_closer and near_intake:
+				atom.needs_suction_approach = false
+			else:
+				airflow = Vector2.ZERO
+		if not airflow.is_zero_approx():
+			suction_sources[atom.atom_id] = atom.position
+			_step_atom_suction(atom, airflow, delta)
+		else:
+			if atom.suction_phase != Atom.SuctionPhase.FREE:
+				atom.suction_phase = Atom.SuctionPhase.RELEASED
+			atom.position += atom.velocity * delta
+			if atom.suction_phase == Atom.SuctionPhase.FREE and not atom.needs_suction_approach and atom.element_id not in ["H", "O"]:
+				atom.velocity = atom.velocity.move_toward(Vector2.ZERO, 155.0 * delta)
 		_reflect_at_walls(atom)
-		if atom.element_id not in ["H", "O"]:
-			atom.velocity = atom.velocity.move_toward(Vector2.ZERO, 155.0 * delta)
+	collector.advance_suction_particles(delta, suction_sources)
+
+func _step_atom_suction(atom: Atom, airflow: Vector2, delta: float) -> void:
+	var velocity := atom.velocity
+	var next_velocity: Vector2
+	var travel_time := delta
+	if atom.suction_phase != Atom.SuctionPhase.PULLING and not velocity.is_zero_approx():
+		atom.suction_phase = Atom.SuctionPhase.BRAKING
+		var deceleration := SUCTION_BRAKING + airflow.length()
+		travel_time = minf(delta, velocity.length() / deceleration)
+		next_velocity = velocity.move_toward(Vector2.ZERO, deceleration * delta)
+	else:
+		atom.suction_phase = Atom.SuctionPhase.PULLING
+		next_velocity = velocity.move_toward(airflow, SUCTION_ACCELERATION * delta)
+	atom.position += (velocity + next_velocity) * (travel_time * 0.5)
+	atom.velocity = next_velocity
 
 func _reflect_at_walls(atom: Atom) -> void:
 	var padding := Vector2.ONE * Atom.RADIUS
@@ -228,14 +393,17 @@ func _reflect_at_walls(atom: Atom) -> void:
 	atom.position = clamped
 
 func _advance_balls(delta: float) -> void:
-	ball_spawn_in -= delta
+	var spawn_rate := minf(MAX_BALL_SPAWN_RATE, 1.0 + collection_time * BALL_SPAWN_RATE_PER_SECOND)
+	ball_spawn_in -= delta * spawn_rate
 	if ball_spawn_in <= 0.0:
 		_spawn_ball()
 		ball_spawn_in = randf_range(4.5, 7.2)
 	var bounds := Rect2(Vector2.ZERO, WORLD_SIZE).grow(65.0)
 	for index in range(balls.size() - 1, -1, -1):
 		var ball := balls[index]
-		ball.position += ball.velocity * delta
+		if ball == hook_target:
+			continue
+		ball.position += ball.velocity * ball_speed_multiplier * delta
 		var hit_bag := ball.global_position.distance_squared_to(collector.bag.global_position) <= (Bag.RADIUS + Ball.RADIUS) ** 2
 		var hit_body := ball.position.distance_squared_to(collector.position) <= (Collector.RADIUS + Ball.RADIUS) ** 2
 		if hit_bag and not collector.shielded:
@@ -244,6 +412,14 @@ func _advance_balls(delta: float) -> void:
 			balls.remove_at(index)
 			ball.hide()
 			ball.queue_free()
+		if hit_body and not hit_bag:
+			lives = maxi(0, lives - 1)
+			health_changed.emit(lives)
+			if lives == 0:
+				active = false
+				following_mouse = false
+				robot_destroyed.emit()
+				return
 
 func _spawn_ball() -> void:
 	var padding := Vector2.ONE * Ball.RADIUS
@@ -253,6 +429,8 @@ func _spawn_ball() -> void:
 		if spawn.distance_squared_to(collector.position) < 325.0 ** 2:
 			continue
 		var target := to_local(collector.bag.global_position) + approach.orthogonal() * randf_range(-90.0, 90.0)
+		if randf() < 0.45:
+			target = collector.position + approach.orthogonal() * randf_range(-45.0, 45.0)
 		var ball := Ball.new()
 		ball.position = spawn
 		ball.velocity = spawn.direction_to(target) * randf_range(145.0, 205.0)
@@ -260,6 +438,37 @@ func _spawn_ball() -> void:
 		add_child(ball)
 		balls.append(ball)
 		return
+
+func _add_pickup(kind: Pickup.Kind, offset: Vector2) -> void:
+	var pickup := Pickup.new()
+	pickup.kind = kind
+	pickup.position = collector.position + offset
+	pickup.z_index = 2
+	add_child(pickup)
+	pickups.append(pickup)
+
+func _advance_pickups(delta: float) -> void:
+	var reach := Collector.RADIUS + Pickup.RADIUS
+	for pickup in pickups:
+		if not pickup.visible:
+			pickup.respawn_left -= delta
+			if pickup.respawn_left <= 0.0:
+				var offset := Vector2.from_angle(randf_range(0.0, TAU)) * randf_range(225.0, 360.0)
+				var padding := Vector2.ONE * Pickup.RADIUS
+				pickup.position = (collector.position + offset).clamp(padding, WORLD_SIZE - padding)
+				pickup.show()
+			continue
+		if collector.position.distance_squared_to(pickup.position) > reach * reach:
+			continue
+		if pickup.kind == Pickup.Kind.HEAL and lives >= MAX_LIVES:
+			continue
+		pickup.respawn_left = PICKUP_RESPAWN_TIME
+		pickup.hide()
+		if pickup.kind == Pickup.Kind.BAG:
+			collector.bag.repair()
+		else:
+			lives += 1
+			health_changed.emit(lives)
 
 func _advance_bag(delta: float) -> void:
 	var bag := collector.bag
@@ -289,12 +498,13 @@ func collect_atom(id: int) -> bool:
 	if not active or cargo.size() >= capacity or not free_atoms.has(id):
 		return false
 	var atom: Atom = free_atoms[id]
-	if atom.suction_cooldown > 0.0:
+	if atom.suction_cooldown > 0.0 or atom == hook_target or atom.needs_suction_approach:
 		return false
 	var record := {"id": id, "element": atom.element_id}
 	cargo.append(record)
 	free_atoms.erase(id)
-	hook_targets.erase(id)
+	atom.suction_phase = Atom.SuctionPhase.FREE
+	collector.suction_trails.erase(id)
 	collector.bag.insert_atom(atom)
 	if cargo.size() == capacity:
 		collector.suction_enabled = false
@@ -315,11 +525,13 @@ func finish_collection() -> void:
 	collection_finished.emit(cargo.duplicate(true))
 
 func resume_collection() -> void:
+	if lives == 0:
+		return
 	active = true
 	cargo_changed.emit(cargo.duplicate(true), capacity)
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, WORLD_SIZE), Color("101d2b"))
+	draw_rect(Rect2(Vector2.ZERO, WORLD_SIZE), UI.BG)
 	for x in range(20, int(WORLD_SIZE.x), 48):
 		for y in range(20, int(WORLD_SIZE.y), 48):
 			draw_circle(Vector2(x, y), 1, Color(0.42, 0.59, 0.68, 0.16))

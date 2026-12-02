@@ -2,6 +2,7 @@ extends AcceptDialog
 
 const UI = preload("res://scripts/workspace_ui.gd")
 const Catalog = preload("res://scripts/catalog.gd")
+const POLYOXIDE_CARD := "polyoxide_collection"
 
 var research: RefCounted
 var current_id := ""
@@ -13,7 +14,7 @@ var detail: VBoxContainer
 var entries: VBoxContainer
 var counter: Label
 var search: LineEdit
-var sections := {"Prvky": true, "Látky": true}
+var sections := {"Prvky": true, "Látky": true, "Skryté objavy": true}
 var selected := ""
 var selected_buttons := {}
 
@@ -40,7 +41,12 @@ func _ready() -> void:
 	var card := UI.panel(left, UI.CANVAS, 18)
 	card.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var inner := UI.panel(card, UI.CANVAS, 20, 16)
-	detail = UI.column(inner, 12)
+	var detail_scroll := ScrollContainer.new()
+	detail_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	inner.add_child(detail_scroll)
+	detail = UI.column(detail_scroll, 12)
+	detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	detail.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	detail.alignment = BoxContainer.ALIGNMENT_CENTER
 	var right := UI.panel(columns)
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -73,17 +79,50 @@ func _clear(parent: Control) -> void:
 		parent.remove_child(child)
 		child.queue_free()
 
+func _substance_cards() -> Array:
+	var cards: Array = []
+	var polyoxide_ids := PackedStringArray()
+	var polyoxides_unlocked := false
+	for item in catalog.substances:
+		if item.get("transient", false):
+			polyoxide_ids.append(item.id)
+			polyoxides_unlocked = polyoxides_unlocked or research.researched.has(item.id)
+		elif research.researched.has(item.id):
+			cards.append(item)
+	if polyoxides_unlocked:
+		cards.append({
+			"id": POLYOXIDE_CARD,
+			"name": "Polyoxid dvoch vodíkov",
+			"formula": "H2O3+",
+			"display_formula": "H₂O₃+",
+			"model": "H–O–…–O–H",
+			"fact": "Reťazec má aspoň tri atómy kyslíka a na každom konci jeden vodík. Pri rozpade na ploche prasknú väzby O–O.",
+			"transient": true,
+			"variants": polyoxide_ids,
+		})
+	return cards
+
 func _refresh_list() -> void:
 	_clear(entries)
 	selected_buttons.clear()
-	counter.text = "%d / %d objavené" % [research.researched.size() + research.available_elements.size(), catalog.substances.size() + catalog.elements.size()]
+	var cards := _substance_cards()
+	var visible_total: int = catalog.elements.size()
+	for item in catalog.substances:
+		if not item.get("transient", false):
+			visible_total += 1
+	if cards.any(func(card): return card.id == POLYOXIDE_CARD):
+		visible_total += 1
+	counter.text = "%d / %d objavené" % [cards.size() + research.available_elements.size(), visible_total]
 	var matches := 0
 	var query := search.text.strip_edges()
 	for group in sections:
 		var is_element: bool = group == "Prvky"
+		var is_hidden_group: bool = group == "Skryté objavy"
 		var items: Array = []
-		for record in (catalog.elements if is_element else catalog.substances):
-			if record.id not in (research.available_elements if is_element else research.researched):
+		for record in (catalog.elements if is_element else cards):
+			if not is_element and bool(record.get("transient", false)) != is_hidden_group:
+				continue
+			if is_element and record.id not in research.available_elements:
 				continue
 			var formula: String = record.get("symbol", record.get("display_formula", ""))
 			var terms := "%s %s %s" % [record.name, formula, record.get("formula", "")]
@@ -91,11 +130,13 @@ func _refresh_list() -> void:
 				items.append(record)
 		matches += items.size()
 		var expanded: bool = sections[group] or not query.is_empty()
-		if items.is_empty() and not query.is_empty():
+		if items.is_empty() and (is_hidden_group or not query.is_empty()):
 			continue
 		var section := UI.button(entries, "%s   %s   ·   %d" % ["⌄" if expanded else "›", group.to_upper(), items.size()])
 		section.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		section.disabled = items.is_empty() or not query.is_empty()
+		if is_hidden_group:
+			section.add_theme_color_override("font_color", UI.RARE)
 		section.pressed.connect(_toggle_group.bind(group))
 		if expanded:
 			for item in items:
@@ -109,23 +150,28 @@ func _toggle_group(group: String) -> void:
 
 func _entry(item: Dictionary, is_element: bool) -> void:
 	var symbol: String = item.symbol if is_element else item.display_formula
+	var rare: bool = item.get("transient", false)
 	var button := UI.button(entries, "")
 	button.custom_minimum_size.y = 51
 	button.tooltip_text = item.name
 	button.toggle_mode = true
 	button.set_pressed_no_signal(item.id == selected)
+	if rare:
+		button.add_theme_stylebox_override("normal", UI.box(UI.RARE_PANEL, Color("795ca2"), 11, 9))
+		button.add_theme_stylebox_override("hover", UI.box(Color("443358"), UI.RARE, 11, 9))
+		button.add_theme_stylebox_override("pressed", UI.box(UI.RARE_PANEL, UI.RARE, 11, 9, 2))
 	selected_buttons[item.id] = button
 	var line := UI.row(button, 10)
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	line.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	line.offset_left = 10
 	line.offset_right = -10
-	UI.badge(line, symbol, 34)
+	_badge(line, symbol, 42 if rare else 34, rare)
 	var text := UI.column(line, 0)
 	text.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	text.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	UI.label(text, item.name, 15, UI.TEXT, true)
-	UI.label(text, "%s · prvok %03d" % [symbol, item.atomic_number] if is_element else symbol, 12, UI.MUTED)
+	UI.label(text, "%s · prvok %03d" % [symbol, item.atomic_number] if is_element else symbol, 12, UI.RARE if rare else UI.MUTED)
 	button.pressed.connect(_select_entry.bind(item, is_element))
 
 func _select_entry(item: Dictionary, is_element: bool) -> void:
@@ -139,10 +185,11 @@ func _display(item: Dictionary, is_element: bool, first := false) -> void:
 	_clear(detail)
 	var line := UI.row(detail, 16)
 	var symbol: String = item.symbol if is_element else item.display_formula
+	var rare: bool = item.get("transient", false)
 	var image := CenterContainer.new()
 	image.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	line.add_child(image)
-	UI.badge(image, symbol, 172)
+	_badge(image, symbol, 172, rare)
 	var divider := VSeparator.new()
 	divider.custom_minimum_size.y = 230
 	divider.add_theme_stylebox_override("separator", UI.box(UI.EDGE, UI.EDGE, 1, 1))
@@ -150,7 +197,8 @@ func _display(item: Dictionary, is_element: bool, first := false) -> void:
 	var info := UI.column(line, 10)
 	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	info.alignment = BoxContainer.ALIGNMENT_CENTER
-	UI.label(info, "NOVÝ OBJAV" if first else "ZÁZNAM V KOLEKCII", 13, UI.ACCENT, true)
+	var category := "NOVÝ OBJAV" if first else "ZÁZNAM V KOLEKCII"
+	UI.label(info, "SKRYTÝ OBJAV" if rare else category, 13, UI.RARE if rare else UI.ACCENT, true)
 	var name_label := UI.label(info, item.name, 28, UI.TEXT, true)
 	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var metadata: String
@@ -167,6 +215,12 @@ func _display(item: Dictionary, is_element: bool, first := false) -> void:
 		var label := UI.label(info, value, 16)
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
+func _badge(parent: Control, symbol: String, diameter: int, rare: bool) -> void:
+	var badge := UI.badge(parent, symbol, diameter)
+	if rare:
+		badge.add_theme_color_override("font_color", UI.RARE)
+		badge.add_theme_stylebox_override("normal", UI.box(UI.RARE_PANEL, UI.RARE, diameter / 2, 0, 2))
+
 func show_collection() -> void:
 	current_id = ""
 	search.clear()
@@ -178,13 +232,11 @@ func show_collection() -> void:
 	_open()
 
 func show_substance(id: String, first := false) -> void:
-	if id not in research.researched:
-		return
-	for item in catalog.substances:
-		if item.id == id:
-			current_id = id
+	for item in _substance_cards():
+		if item.id == id or id in item.get("variants", []):
+			current_id = item.id
 			search.clear()
-			sections["Látky"] = true
+			sections["Skryté objavy" if item.get("transient", false) else "Látky"] = true
 			_refresh_list()
 			_display(item, false, first)
 			_open()
