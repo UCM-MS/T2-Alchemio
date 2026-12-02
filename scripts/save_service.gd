@@ -1,6 +1,7 @@
 extends RefCounted
 const Catalog = preload("res://scripts/catalog.gd")
-const VERSION := 3
+const RobotAbilities = preload("res://scripts/robot_abilities.gd")
+const VERSION := 4
 const REMOVED_SUBSTANCES := ["nitrogen", "ammonia"]
 const MAX_PORTIONS := 1000000000
 var path := "user://progress.json"
@@ -11,9 +12,12 @@ func snapshot(inventory: RefCounted, research: RefCounted) -> Dictionary:
 	for container in [inventory.sample, inventory.outlets]:
 		for id in container:
 			totals[id] += container[id]
+	if not inventory.robot_module.is_empty():
+		totals[inventory.robot_module] += 1
 	return {
 		"version": VERSION,
 		"inventory": totals,
+		"robot_module": inventory.robot_module,
 		"researched": research.researched.keys(),
 		"completed_experiments": research.completed_experiments.keys(),
 		"legacy_carbon_unlocked": research.legacy_carbon_unlocked,
@@ -23,14 +27,14 @@ func validate(value: Variant) -> Dictionary:
 	if not value is Dictionary:
 		return {}
 	var version: Variant = value.get("version")
-	if not (version is int or version is float) or (version != 1 and version != 2 and version != VERSION):
+	if not (version is int or version is float) or (version != 1 and version != 2 and version != 3 and version != VERSION):
 		return {}
 	if not value.get("inventory") is Dictionary or not value.get("researched") is Array:
 		return {}
-	var legacy: bool = version < VERSION
+	var legacy: bool = version < 3
 	var known: Dictionary = {}
 	var catalog := Catalog.load_data()
-	for substance in catalog.substances:
+	for substance in Catalog.stock_items(catalog):
 		known[substance.id] = substance
 	var totals: Dictionary = {}
 	for id in known:
@@ -52,7 +56,7 @@ func validate(value: Variant) -> Dictionary:
 		if legacy and id in REMOVED_SUBSTANCES:
 			old_discoveries[id] = true
 			continue
-		if not id is String or not known.has(id):
+		if not id is String or not known.has(id) or known[id].get("is_atom", false):
 			return {}
 		researched[id] = true
 		old_discoveries[id] = true
@@ -75,8 +79,14 @@ func validate(value: Variant) -> Dictionary:
 			for symbol in known[id].atoms:
 				if symbol not in available:
 					return {}
+	var module: Variant = value.get("robot_module", "")
+	if not module is String or (not module.is_empty() and (not RobotAbilities.MODULES.has(module) or totals.get(module, 0) < 1)):
+		return {}
+	if not module.is_empty():
+		totals[module] -= 1
 	return {
 		"inventory": totals,
+		"robot_module": module,
 		"researched": researched,
 		"available_elements": available,
 		"completed_experiments": completed,

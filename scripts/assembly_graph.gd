@@ -1,8 +1,11 @@
 extends RefCounted
 ## Chemical graph only; collection attachments and screen positions never enter it.
 const Catalog = preload("res://scripts/catalog.gd")
+const VALENCE_LIMITS := {"H": 1, "O": 2, "N": 3, "C": 4}
 var atoms: Dictionary = {}
 var bonds: Dictionary = {}
+# Packed entries keep their original atom IDs and internal bonds for a return trip.
+var packed_items: Dictionary = {}
 var finalized := false
 var templates: Array = []
 
@@ -22,9 +25,12 @@ func configure_elements(elements: Array) -> void:
 func add_atoms(records: Array[Dictionary]) -> void:
 	if finalized:
 		return
+	var reserved := {}
+	for item in packed_items.values():
+		reserved.merge(item.atoms)
 	for record in records:
 		var id := int(record["id"])
-		if not atoms.has(id):
+		if not atoms.has(id) and not reserved.has(id):
 			atoms[id] = record.duplicate(true)
 
 func edge_key(a: int, b: int) -> String:
@@ -33,8 +39,31 @@ func edge_key(a: int, b: int) -> String:
 func set_bond(a: int, b: int, order: int) -> bool:
 	if finalized or a == b or not atoms.has(a) or not atoms.has(b) or order not in [1, 2, 3]:
 		return false
-	bonds[edge_key(a, b)] = {"a": mini(a, b), "b": maxi(a, b), "order": order}
+	var key := edge_key(a, b)
+	bonds[key] = {"a": mini(a, b), "b": maxi(a, b), "order": order}
 	return true
+
+func invalid_bonds() -> Dictionary:
+	var totals: Dictionary = {}
+	for bond in bonds.values():
+		for id in [bond.a, bond.b]:
+			totals[id] = int(totals.get(id, 0)) + int(bond.order)
+	var invalid: Dictionary = {}
+	for key in bonds:
+		var bond: Dictionary = bonds[key]
+		if bond.order == 3 and _is_carbon_oxygen_pair(bond.a, bond.b):
+			if totals[bond.a] == 3 and totals[bond.b] == 3:
+				continue
+			invalid[key] = true
+		for id in [bond.a, bond.b]:
+			if int(totals[id]) > int(VALENCE_LIMITS.get(atoms[id].element, 0)):
+				invalid[key] = true
+	return invalid
+
+func _is_carbon_oxygen_pair(a: int, b: int) -> bool:
+	var first: String = atoms[a].element
+	var second: String = atoms[b].element
+	return (first == "C" and second == "O") or (first == "O" and second == "C")
 
 func remove_bond(key: String) -> bool:
 	if finalized:
@@ -118,12 +147,65 @@ func preview() -> Dictionary:
 				used.append(atom_id)
 	return {"products": products, "discarded_atoms": discarded, "used_atom_ids": used}
 
+func transfer_item(id: int) -> Dictionary:
+	if finalized or not atoms.has(id):
+		return {}
+	var members := [id]
+	var stock_id: String = atoms[id].element
+	var formula := stock_id
+	for group in recognize():
+		if id in group.atom_ids:
+			members = group.atom_ids
+			if not group.substance.is_empty():
+				stock_id = group.substance.id
+				formula = group.substance.display_formula
+			elif members.size() > 1:
+				stock_id = ""
+				formula = "Nerozpoznaná zostava"
+			break
+	var records := {}
+	var edges := {}
+	for member in members:
+		records[member] = atoms[member]
+	for key in bonds:
+		var bond: Dictionary = bonds[key]
+		if records.has(bond.a) and records.has(bond.b):
+			edges[key] = bond
+	return {"stock_id": stock_id, "formula": formula, "atoms": records, "bonds": edges}
+
+func pack_atom(id: int) -> bool:
+	var item := transfer_item(id)
+	if item.is_empty() or item.stock_id.is_empty():
+		return false
+	for member in item.atoms:
+		atoms.erase(member)
+	for key in bonds.keys():
+		var bond: Dictionary = bonds[key]
+		if item.atoms.has(bond.a) or item.atoms.has(bond.b):
+			bonds.erase(key)
+	packed_items[id] = item
+	return true
+
+func unpack(id: int) -> bool:
+	if finalized or not packed_items.has(id):
+		return false
+	var item: Dictionary = packed_items[id]
+	atoms.merge(item.atoms)
+	bonds.merge(item.bonds)
+	packed_items.erase(id)
+	return true
+
 func finalize() -> Dictionary:
 	if finalized:
 		return {}
-	var result := preview()
+	var products := {}
+	var used: Array[int] = []
+	for item in packed_items.values():
+		products[item.stock_id] = products.get(item.stock_id, 0) + 1
+		used.append_array(item.atoms.keys())
+	var discarded := atoms.values().duplicate(true)
 	finalized = true
-	# The result owns independent copies; no atoms remain spendable in this graph.
 	atoms.clear()
 	bonds.clear()
-	return result
+	packed_items.clear()
+	return {"products": products, "discarded_atoms": discarded, "used_atom_ids": used}
