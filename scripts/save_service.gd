@@ -43,6 +43,8 @@ func validate(value: Variant) -> Dictionary:
 	var totals: Dictionary = {}
 	for id in known:
 		totals[id] = 0
+	for substance in catalog.substances:
+		known[substance.id] = substance
 	for id in value.inventory:
 		var count: Variant = value.inventory[id]
 		if not (count is int or count is float):
@@ -51,7 +53,7 @@ func validate(value: Variant) -> Dictionary:
 			return {}
 		if legacy and id in REMOVED_SUBSTANCES:
 			continue
-		if not known.has(id):
+		if not totals.has(id):
 			return {}
 		totals[id] = int(count)
 	var researched: Dictionary = {}
@@ -79,14 +81,19 @@ func validate(value: Variant) -> Dictionary:
 		if not required.is_empty() and required not in available:
 			return {}
 	for id in known:
-		if totals[id] > 0 or researched.has(id):
+		if totals.get(id, 0) > 0 or researched.has(id):
 			for symbol in known[id].atoms:
 				if symbol not in available:
 					return {}
 	var module: Variant = value.get("robot_module", "")
-	if not module is String or (not module.is_empty() and (not RobotAbilities.MODULES.has(module) or totals.get(module, 0) < 1)):
+	if not module is String:
 		return {}
+	# Older saves include the equipped peroxide in the total stock.
+	if module == "hydrogen_peroxide" and totals[module] > 0:
+		module = ""
 	if not module.is_empty():
+		if not RobotAbilities.MODULES.has(module) or totals.get(module, 0) < 1:
+			return {}
 		totals[module] -= 1
 	var saved_entry: Variant = value.get("entry_stage", "")
 	return {

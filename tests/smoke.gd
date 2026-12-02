@@ -7,7 +7,8 @@ func _initialize() -> void:
 	var data := Catalog.load_data()
 	check(data.get("schema_version") == 2, "Catalog schema")
 	check(data.elements.map(func(element): return element.id) == ["H", "O", "C"], "Three progression elements")
-	check(data.get("substances", []).size() == 13, "Thirteen substances")
+	var stock_substances: Array = data.substances.filter(func(item): return not item.get("transient", false))
+	check(stock_substances.size() == 14, "Fourteen catalogued substances with stock")
 	var valences := {"H": 1, "O": 2, "C": 4}
 	var ids: Array[String] = []
 	for substance in data.get("substances", []):
@@ -32,7 +33,12 @@ func _initialize() -> void:
 			sums[a] += order
 			sums[b] += order
 		for i in atoms.size():
-			check(sums[i] == (3 if substance.id == "carbon_monoxide" else valences.get(atoms[i], -1)), "Alpha model valence: " + substance["id"])
+			var expected: int = valences.get(atoms[i], -1)
+			if substance.id == "ozone":
+				expected += int(substance.formal_charges[i])
+			elif substance.id == "carbon_monoxide":
+				expected = 3
+			check(sums[i] == expected, "Alpha model valence: " + substance["id"])
 	for action in ["move_left", "move_right", "move_up", "move_down", "delete_bond"]:
 		check(InputMap.has_action(action), "Input action: " + action)
 	var expected_keys := {"move_left": [KEY_A, KEY_LEFT], "move_right": [KEY_D, KEY_RIGHT], "move_up": [KEY_W, KEY_UP], "move_down": [KEY_S, KEY_DOWN], "delete_bond": [KEY_DELETE]}

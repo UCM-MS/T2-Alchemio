@@ -83,6 +83,19 @@
       "model": "O=O"
     },
     {
+      "id": "ozone",
+      "name": "Ozón",
+      "formula": "O3",
+      "display_formula": "O₃",
+      "atoms": ["O", "O", "O"],
+      "bonds": [[0, 1, 2], [1, 2, 1]],
+      "formal_charges": [0, 1, -1],
+      "state_at_room_conditions": "gas",
+      "model": "O=O⁺–O⁻ ↔ ⁻O–O⁺=O",
+      "fact": "Ozón má tri atómy kyslíka. Na ploche stačí postaviť jeden Lewisov rezonančný zápis s jednoduchou a dvojitou väzbou. V skutočnej molekule sú obe väzby O–O rovnocenné a celkový náboj je nulový.",
+      "source": "https://cccbdb.nist.gov/exp2.asp?casno=10028156"
+    },
+    {
       "id": "water",
       "name": "Voda",
       "formula": "H2O",
@@ -490,7 +503,8 @@
         "hydrogen",
         "oxygen",
         "water",
-        "hydrogen_peroxide"
+        "hydrogen_peroxide",
+        "ozone"
       ]
     },
     "carbon": {

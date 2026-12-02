@@ -16,13 +16,56 @@ static func load_data() -> Dictionary:
 	if not parser.data is Dictionary:
 		push_error("Catalog root must be a dictionary")
 		return {}
-	return parser.data
+	var catalog: Dictionary = parser.data
+	for oxygen_count in range(3, int(catalog.collection.capacity) - 1):
+		catalog.substances.append(_polyoxide(oxygen_count))
+	return catalog
+
+static func _polyoxide(oxygen_count: int) -> Dictionary:
+	var atoms := PackedStringArray(["H"])
+	for index in oxygen_count:
+		atoms.append("O")
+	atoms.append("H")
+	var bonds: Array = []
+	for index in range(atoms.size() - 1):
+		bonds.append([index, index + 1, 1])
+	var digits := "₀₁₂₃₄₅₆₇₈₉"
+	var subscript := ""
+	for digit in str(oxygen_count):
+		subscript += digits[int(digit)]
+	var formula := "H₂O" + subscript
+	var name := "Polyoxid vodíka"
+	var fact := "Poskladal si logický model reťazca s %d kyslíkmi. Pri dlhších reťazcoch je to herná hypotéza. Správne zapojený model sám osebe nedokazuje, že taká molekula v prírode existuje." % oxygen_count
+	var source := ""
+	match oxygen_count:
+		3:
+			name = "Trioxid divodíka"
+			fact = "H₂O₃ vedci zachytili spektroskopicky aj v štúdiách pri nízkych teplotách. Je reaktívny a jeho životnosť závisí od prostredia."
+			source = "https://pubs.acs.org/doi/10.1021/ja0556530"
+		4:
+			name = "Tetraoxid divodíka"
+			fact = "Spektroskopické merania priniesli dôkazy o H₂O₄ v tuhom kondenzáte pri nízkej teplote. Ide o reaktívny polyoxid."
+			source = "https://chemistry-europe.onlinelibrary.wiley.com/doi/10.1002/ejic.201100767"
+		5:
+			name = "Pentaoxid divodíka"
+			fact = "H₂O₅ skúmali chemici teoretickými výpočtami. Správne poskladaný model ukazuje možnú stavbu, ktorej existenciu treba overovať meraním."
+			source = "https://onlinelibrary.wiley.com/doi/10.1002/qua.24432"
+	fact += "\n\nV hre prasknú väzby O–O. Atómy aj koncové väzby O–H ostanú na ploche a môžeš ich použiť ďalej."
+	return {
+		"id": "hydrogen_polyoxide_%d" % oxygen_count,
+		"name": name, "formula": "H2O%d" % oxygen_count, "display_formula": formula,
+		"atoms": Array(atoms), "bonds": bonds, "model": "–".join(atoms),
+		"fact": fact, "source": source, "transient": true,
+	}
 
 # Single atoms with no substance model have their own stock ID (H versus H₂).
 static func stock_items(catalog: Dictionary) -> Array:
-	var items: Array = catalog.substances.duplicate()
+	var items: Array = []
 	var modeled := {}
 	for substance in catalog.substances:
+		if substance.get("transient", false):
+			continue
+		items.append(substance)
 		if substance.atoms.size() == 1 and substance.get("assembly", true):
 			modeled[substance.atoms[0]] = true
 	for element in catalog.elements:

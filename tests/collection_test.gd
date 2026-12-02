@@ -1,5 +1,6 @@
 extends SceneTree
 ## Integration checks for A1: real map, input, pickup and handoff controls.
+const Ball = preload("res://scripts/collection_ball.gd")
 var failures: Array[String] = []
 
 func _initialize() -> void:
@@ -43,11 +44,19 @@ func run_checks() -> void:
 	arena.collector.position = initial
 	arena._physics_process(0.1)
 	check(arena.collector.position == initial, "Releasing the mouse stops steering")
-	map_click(Vector2(55, 45), true)
+	var menu_button: Button = main.map_page.find_child("MenuButton", true, false)
+	var menu_center := menu_button.get_global_rect().get_center()
+	map_click(menu_center, true)
 	arena._physics_process(0.1)
-	check(arena.collector.position == initial, "Pressing the reset button does not steer")
-	map_click(Vector2(55, 45), false)
-	main.reset_confirmation.hide()
+	check(arena.collector.position == initial, "Pressing the menu button does not steer")
+	map_click(menu_center, false)
+	check(main.pause_menu.visible and paused, "Map menu pauses the collection")
+	for button in main.pause_menu.find_children("*", "Button", true, false):
+		if button.text == "Nová hra":
+			button.pressed.emit()
+			break
+	check(main.reset_confirmation.visible and not paused, "New game is available from the menu and requires confirmation")
+	main.reset_confirmation.get_cancel_button().pressed.emit()
 	Input.action_press("move_right")
 	arena._physics_process(0.1)
 	Input.action_release("move_right")
@@ -123,8 +132,10 @@ func run_checks() -> void:
 	check(arena.active and arena.cargo.size() == 12 and arena.free_atoms.size() == 36, "Return preserves map and cargo")
 	main.finish_button.pressed.emit()
 	check(main.assembly_atoms.size() == 12 and main.preview_page.board.graph.atoms.size() == 12, "Second visit does not duplicate assembly atoms")
+	main._return_to_map()
+	check_survival(main, arena)
 	if failures.is_empty():
-		print("A1 PASS: input, gas drift, suction, bag collisions, tears, escape, capacity, handoff")
+		print("A1 PASS: input, gas drift, suction, bag collisions, tears, escape, capacity, handoff, pickups, health, speed")
 	else:
 		for failure in failures:
 			push_error(failure)
@@ -146,13 +157,33 @@ func check_airflow(arena: Node2D) -> void:
 	var atom = arena.free_atoms[2]
 	atom.position = origin + Vector2(112, 40)
 	atom.velocity = Vector2(0, 75)
+	var start: Vector2 = atom.position
 	var drift_only: Vector2 = atom.position + atom.velocity * 0.02
 	arena._advance_free_atoms(0.02)
-	check(atom.position.x < drift_only.x and atom.position.y < drift_only.y, "Suction bends a drifting atom's path toward the intake")
-	atom.position = origin + Vector2(-100, -80)
-	var unobstructed: Vector2 = atom.position + atom.velocity * 0.02
+	check(atom.position.x == start.x and atom.position.y > start.y and atom.position.y < drift_only.y, "Braking slows the atom along its original track")
+	check(collector.suction_trails.has(2) and atom.velocity.y > 0.0 and atom.velocity.y < 75.0, "The atom shows white particles from the beginning of braking")
+	collector.aim_at(origin + Vector2.LEFT)
+	var remaining_velocity: Vector2 = atom.velocity
+	var unobstructed: Vector2 = atom.position + remaining_velocity * 0.02
 	arena._advance_free_atoms(0.02)
-	check(atom.position.is_equal_approx(unobstructed), "Atoms outside the cone still drift")
+	check(atom.position.is_equal_approx(unobstructed) and atom.velocity == remaining_velocity and not collector.suction_trails.has(2), "Interrupted suction stops the particles and preserves the remaining drift")
+
+	collector.aim_at(origin + Vector2.RIGHT)
+	var track_x: float = atom.position.x
+	for tick in 60:
+		if atom.velocity == Vector2.ZERO:
+			break
+		arena._advance_free_atoms(1.0 / 60.0)
+	check(atom.velocity == Vector2.ZERO and atom.position.x == track_x, "Uninterrupted braking brings the atom to zero before turning it")
+	var stopped_at: Vector2 = atom.position
+	arena._advance_free_atoms(1.0 / 60.0)
+	check(atom.position.x < stopped_at.x and atom.position.y < stopped_at.y, "After stopping, the atom accelerates toward the intake")
+	for id in range(3, 7):
+		arena.free_atoms[id].position = origin + Vector2(122, (id - 5) * 9)
+		arena.free_atoms[id].velocity = Vector2.DOWN * 40.0
+	arena._advance_free_atoms(0.02)
+	for id in range(3, 7):
+		check(collector.suction_trails.has(id) and not collector.suction_trails[id].particles.is_empty(), "Each affected atom can display its own particles")
 
 func check_bag_impact(arena: Node2D) -> void:
 	arena.collector.position = arena.WORLD_SIZE / 2.0
@@ -190,6 +221,72 @@ func check_bag_impact(arena: Node2D) -> void:
 	for id in escaped_ids:
 		check(arena.collect_atom(id), "Escaped particle can be collected again by ID")
 	check(arena.cargo.size() == 12, "Recovered particles refill the bag")
+
+func check_survival(main: Control, arena: Node2D) -> void:
+	check(arena.lives == 5 and main.health_hearts.size() == 5 and main.health_hearts[4].text == "♥", "The robot starts with five visible hearts")
+	var bag_pickup = arena.pickups[0]
+	var heal_pickup = arena.pickups[1]
+	var bag = arena.collector.bag
+	check(bag_pickup.visible and heal_pickup.visible and not bag.tears.is_empty(), "Map starts with both pickups and the test bag is damaged")
+	var original_atoms: Array = bag.atoms.duplicate()
+	var original_cargo: Array = arena.cargo.duplicate(true)
+	arena.collector.position = bag_pickup.position
+	arena._advance_pickups(0.1)
+	check(not bag_pickup.visible and bag.tears.is_empty() and bag.impact_time == 0.0, "Picking up a bag removes all damage")
+	check(bag.atoms == original_atoms and arena.cargo == original_cargo and not arena.collector.suction_enabled, "Replacing a full bag preserves every atom and keeps suction off")
+	arena.collector.position = heal_pickup.position
+	arena._advance_pickups(0.1)
+	check(heal_pickup.visible and arena.lives == 5, "A heal pickup stays on the map when all hearts are full")
+
+	add_ball(arena, bag.position + arena.collector.position)
+	arena._advance_balls(0.0)
+	check(arena.lives == 5 and not bag.tears.is_empty(), "A bag hit damages the bag only")
+	add_ball(arena, arena.collector.position)
+	arena._advance_balls(0.0)
+	check(arena.lives == 4 and main.health_hearts[4].text == "♡", "A body hit costs exactly one heart in the HUD")
+	arena._advance_pickups(0.1)
+	check(arena.lives == 5 and main.health_hearts[4].text == "♥" and not heal_pickup.visible, "The green cross restores one heart")
+	arena._advance_pickups(arena.PICKUP_RESPAWN_TIME)
+	check(bag_pickup.visible and heal_pickup.visible, "Used pickups reappear")
+
+	arena.collector.position = arena.WORLD_SIZE / 2.0
+	var atom = arena.free_atoms.values()[0]
+	atom.position = Vector2(220, 220)
+	atom.velocity = Vector2.RIGHT * 100.0
+	var ball := add_ball(arena, Vector2(320, 320))
+	ball.velocity = Vector2.RIGHT * 100.0
+	arena.collection_time = 9.95
+	arena._physics_process(0.1)
+	check(is_equal_approx(arena.ball_speed_multiplier, 1.08) and absf(atom.position.x - 230.0) < 0.001 and absf(ball.position.x - 330.8) < 0.001, "After ten seconds black balls move faster and free atoms keep their original speed")
+	arena.collection_time = 19.95
+	arena._physics_process(0.1)
+	check(is_equal_approx(arena.ball_speed_multiplier, 1.16), "Black balls speed up again after twenty seconds")
+
+	var ball_count: int = arena.balls.size()
+	arena.collection_time = 0.0
+	arena.ball_spawn_in = 1.0
+	arena._advance_balls(0.8)
+	check(arena.balls.size() == ball_count, "A fresh run uses the baseline spawn rate")
+	arena.collection_time = 60.0
+	arena.ball_spawn_in = 1.0
+	arena._advance_balls(0.8)
+	check(arena.balls.size() == ball_count + 1, "The same countdown produces a ball sooner in a longer run")
+
+	main.inventory.credit({"hydrogen": 1})
+	for hit in 5:
+		add_ball(arena, arena.collector.position)
+		arena._advance_balls(0.0)
+	check(arena.lives == 0 and not arena.active and main.collection_over.visible, "Losing the last heart ends the collection and shows retry")
+	var retry: Button = main.collection_over.find_child("RetryCollection", true, false)
+	retry.pressed.emit()
+	check(main.collection_map != arena and main.collection_map.lives == 5 and main.collection_map.ball_speed_multiplier == 1.0 and main.inventory.stock.hydrogen == 1 and not main.collection_over.visible, "Retry starts a new run without resetting saved discoveries or inventory")
+
+func add_ball(arena: Node2D, location: Vector2) -> Ball:
+	var ball := Ball.new()
+	ball.position = location
+	arena.add_child(ball)
+	arena.balls.append(ball)
+	return ball
 
 func map_click(point: Vector2, pressed: bool) -> void:
 	var button := InputEventMouseButton.new()

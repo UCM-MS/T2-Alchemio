@@ -26,7 +26,11 @@ func clear_contents() -> void:
 		atom.hide()
 		atom.queue_free()
 	atoms.clear()
+	repair()
+
+func repair() -> void:
 	tears.clear()
+	impact_direction = Vector2.ZERO
 	impact_time = 0.0
 	queue_redraw()
 

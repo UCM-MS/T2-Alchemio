@@ -105,6 +105,7 @@ func _ready() -> void:
 	stock_panel.custom_minimum_size.x = 242
 	var tray := UI.column(stock_panel, 8)
 	UI.label(tray, "ZÁSOBA LÁTOK", 14, UI.MUTED, true)
+	UI.divider(tray)
 	summary = UI.label(tray, "", 13, UI.MUTED)
 	empty_label = UI.label(tray, "Prázdna zásoba", 16)
 	var cards := UI.scroll_column(tray)
@@ -132,6 +133,8 @@ func _ready() -> void:
 	output_row = HFlowContainer.new()
 	center.add_child(output_row)
 	for substance in experiment.catalog.substances:
+		if substance.get("transient", false):
+			continue
 		var outlet := UI.button(output_row, "")
 		outlet.tooltip_text = "Odobrať produkt do zásoby"
 		outlet.pressed.connect(_collect_outlet.bind(substance.id))
@@ -143,6 +146,7 @@ func _ready() -> void:
 	settings_panel.custom_minimum_size.x = 282
 	var settings := UI.column(settings_panel, 8)
 	UI.label(settings, "NASTAVENIE POKUSU", 13, UI.MUTED, true)
+	UI.divider(settings)
 	UI.label(settings, "Pomôcka", 14, UI.MUTED)
 	instrument_select = OptionButton.new()
 	instrument_select.fit_to_longest_item = false
@@ -182,7 +186,9 @@ func _ready() -> void:
 		button.substance_id = substance.id
 		button.formula = substance.display_formula
 		button.tooltip_text = "Kliknutie alebo presunutie pridá jednu porciu do prístroja"
-		button.custom_minimum_size.y = 84
+		button.custom_minimum_size.y = 76
+		button.add_theme_stylebox_override("normal", UI.stock_card_style())
+		button.add_theme_stylebox_override("hover", UI.box(Color("#285568"), UI.TEAL, 15, 11, 2))
 		button.pressed.connect(_add.bind(substance.id))
 		cards.add_child(button)
 		var line := HBoxContainer.new()

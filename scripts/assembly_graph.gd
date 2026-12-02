@@ -27,6 +27,8 @@ func configure_elements(elements: Array) -> void:
 
 func configure_tutorial() -> void:
 	configure_elements(["O"])
+	# The third atom is used to demonstrate overfilling in this exercise.
+	templates = templates.filter(func(substance): return substance.id == TutorialContent.OXYGEN_ID)
 	tutorial_mode = true
 
 func add_atoms(records: Array[Dictionary]) -> void:
@@ -50,27 +52,21 @@ func set_bond(a: int, b: int, order: int) -> bool:
 	bonds[key] = {"a": mini(a, b), "b": maxi(a, b), "order": order}
 	return true
 
-func invalid_bonds() -> Dictionary:
+func invalid_bonds(matches: Variant = null) -> Dictionary:
 	var totals: Dictionary = {}
 	for bond in bonds.values():
 		for id in [bond.a, bond.b]:
 			totals[id] = int(totals.get(id, 0)) + int(bond.order)
 	var invalid: Dictionary = {}
+	var charged_atoms := {}
+	for group in (recognize() if matches == null else matches):
+		charged_atoms.merge(group.formal_charges)
 	for key in bonds:
 		var bond: Dictionary = bonds[key]
-		if bond.order == 3 and _is_carbon_oxygen_pair(bond.a, bond.b):
-			if totals[bond.a] == 3 and totals[bond.b] == 3:
-				continue
-			invalid[key] = true
 		for id in [bond.a, bond.b]:
-			if int(totals[id]) > int(VALENCE_LIMITS.get(atoms[id].element, 0)):
+			if not charged_atoms.has(id) and int(totals[id]) > int(VALENCE_LIMITS.get(atoms[id].element, 0)):
 				invalid[key] = true
 	return invalid
-
-func _is_carbon_oxygen_pair(a: int, b: int) -> bool:
-	var first: String = atoms[a].element
-	var second: String = atoms[b].element
-	return (first == "C" and second == "O") or (first == "O" and second == "C")
 
 func remove_bond(key: String) -> bool:
 	if finalized:
@@ -115,17 +111,22 @@ func recognize() -> Array:
 	var result: Array = []
 	for group in components():
 		var match_data: Dictionary = {}
+		var charges: Dictionary = {}
 		for template in templates:
-			if group.size() == template["atoms"].size() and _match(group, template, []):
+			if group.size() == template["atoms"].size() and _match(group, template, [], charges):
 				match_data = template
 				break
-		result.append({"atom_ids": group, "substance": match_data})
+		result.append({"atom_ids": group, "substance": match_data, "formal_charges": charges})
 	return result
 
-func _match(group: Array, template: Dictionary, mapping: Array) -> bool:
+func _match(group: Array, template: Dictionary, mapping: Array, charges: Dictionary) -> bool:
 	# Compare every edge, including absent edges, to distinguish structural isomers.
 	var index := mapping.size()
 	if index == group.size():
+		var formal: Array = template.get("formal_charges", [])
+		for i in formal.size():
+			if int(formal[i]) != 0:
+				charges[mapping[i]] = int(formal[i])
 		return true
 	for id in group:
 		if id in mapping or atoms[id]["element"] != template["atoms"][index]:
@@ -142,7 +143,7 @@ func _match(group: Array, template: Dictionary, mapping: Array) -> bool:
 		if compatible:
 			var next := mapping.duplicate()
 			next.append(id)
-			if _match(group, template, next):
+			if _match(group, template, next, charges):
 				return true
 	return false
 
@@ -154,7 +155,7 @@ func preview() -> Dictionary:
 		if group.substance.is_empty():
 			for id in group.atom_ids:
 				discarded.append(atoms[id].duplicate(true))
-		else:
+		elif not group.substance.get("transient", false):
 			var id: String = group.substance["id"]
 			products[id] = int(products.get(id, 0)) + 1
 			for atom_id in group.atom_ids:
@@ -171,7 +172,7 @@ func transfer_item(id: int) -> Dictionary:
 		if id in group.atom_ids:
 			members = group.atom_ids
 			if not group.substance.is_empty():
-				stock_id = group.substance.id
+				stock_id = "" if group.substance.get("transient", false) else group.substance.id
 				formula = group.substance.display_formula
 			elif members.size() > 1:
 				stock_id = ""

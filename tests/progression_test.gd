@@ -126,11 +126,14 @@ func test_models() -> void:
 		if not template.get("assembly", true):
 			check(not graph.preview().products.has(template.id), "Solution can only come from experiment")
 			continue
-		check(graph.preview().products == {template.id: 1}, "Recognize permuted " + template.id)
+		if template.get("transient", false):
+			check(graph.recognize()[0].substance.id == template.id and graph.preview().products.is_empty(), "Recognize the full transient chain without a stock portion")
+		else:
+			check(graph.preview().products == {template.id: 1}, "Recognize permuted " + template.id)
 		if not template.bonds.is_empty():
 			var first_bond: Array = template.bonds[0]
 			graph.remove_bond(graph.edge_key(100 - int(first_bond[0]) * 3, 100 - int(first_bond[1]) * 3))
-			check(not graph.preview().products.has(template.id), "Reject incomplete " + template.id)
+			check(graph.recognize().all(func(group): return group.substance.get("id") != template.id), "Reject incomplete " + template.id)
 
 func check(condition: bool, message: String) -> void:
 	if not condition:

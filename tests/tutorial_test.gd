@@ -23,6 +23,7 @@ func run() -> void:
 	var guide = game.tutorial
 	check(game.map_page.visible and arena.controls_blocked, "Continuing an interrupted tutorial restarts its map")
 	check(arena.free_atoms.values().map(func(atom): return atom.element_id) == ["O", "O", "O"], "Tutorial map contains only three oxygen atoms")
+	check(arena.pickups.is_empty(), "Campaign pickups do not spawn on the tutorial map")
 	check(arena.free_atoms.values().all(func(atom): return not atom.velocity.is_zero_approx()), "Every tutorial atom drifts")
 	var card := guide.prompt_title.get_parent().get_parent() as Control
 	check(card.get_global_rect().get_center().distance_to(root.get_visible_rect().get_center()) <= 2.0, "Tutorial cards are centered")
@@ -82,6 +83,7 @@ func run() -> void:
 	drag(board_point(board, 2), board_point(board, 1), MOUSE_BUTTON_RIGHT)
 	check(guide.is_blocking() and board.graph.bond_order_total(1) == 3, "The third oxygen triggers the overfill lesson")
 	check(board.graph.invalid_bonds().size() == 2 and board.graph.preview().products.is_empty(), "The overfilled group does not create a product")
+	check(board.unstable_group.is_empty() and not game.research.researched.has("ozone"), "The tutorial keeps the extra oxygen as a repair exercise instead of discovering ozone")
 	await capture("overfill")
 	await next(guide)
 	click_point(board_point(board, 1).lerp(board_point(board, 2), 0.5))
