@@ -41,11 +41,12 @@ Pri ďalšom zbere skús spojiť dva atómy O dvojitou väzbou: potiahni medzi n
 | Zahodiť porciu v laboratóriu | Potiahni kartu zo zásoby na **Zahodiť 1 porciu**. |
 | Prečítať si o látke | Otvor **Kolekcia** a vyber objavenú látku. |
 | Vrátiť sa z laboratória na mapu | Zvoľ **Nový zber**. Obsah prístroja sa vráti do zásoby. |
+| Pozastaviť hru a otvoriť nastavenia | Klikni na **Menu** alebo stlač **Esc**. V menu nájdeš aj **Robot** a **Nová hra**. |
 | Zobraziť návod | V ktorejkoľvek fáze klikni na **? Pomoc**. |
 
 ### Čo sa uloží po skončení hry?
 
-Hra automaticky ukladá objavy, zásobu látok a dokončené pokusy. Po opätovnom spustení s uloženým postupom sa otvorí laboratórium. Porcie z prístroja aj neodobraté plyny z výstupov nájdeš späť v zásobe. Rozpracovaný zber a rozostavané molekuly sa po ukončení hry stratia. Ak chceš začať úplne odznova, vyber **Nová hra** a potvrď vymazanie postupu.
+Hra automaticky ukladá objavy, zásobu látok a dokončené pokusy. Po opätovnom spustení s uloženým postupom sa otvorí laboratórium. Porcie z prístroja aj neodobraté plyny z výstupov nájdeš späť v zásobe. Rozpracovaný zber a rozostavané molekuly sa po ukončení hry stratia. Ak chceš začať úplne odznova, otvor **Menu**, vyber **Nová hra** a potvrď vymazanie postupu.
 
 Vo webovej verzii sa postup ukladá v prehliadači. Ak chceš pokračovať, použi rovnaký profil aj adresu vrátane portu. V súkromnom okne môže postup po zatvorení okna zaniknúť.
 

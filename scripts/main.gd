@@ -8,6 +8,7 @@ const SaveService = preload("res://scripts/save_service.gd")
 const HelpDialog = preload("res://scripts/help_dialog.gd")
 const DiscoveryNotice = preload("res://scripts/discovery_notice.gd")
 const RobotDialog = preload("res://scripts/robot_dialog.gd")
+const PauseMenu = preload("res://scripts/pause_menu.gd")
 const Abilities = preload("res://scripts/robot_abilities.gd")
 var discovery_notice: PanelContainer
 var map_help: AcceptDialog
@@ -31,6 +32,7 @@ var last_assembly_result: Dictionary = {}
 var screen: Control
 var preview_background: ColorRect
 var robot_dialog: AcceptDialog
+var pause_menu: Control
 var ability_label: Label
 var ability_bar: ProgressBar
 
@@ -119,8 +121,7 @@ func _ready() -> void:
 	laboratory.new_collection_requested.connect(_new_collection)
 	laboratory.progress_changed.connect(_save_progress)
 	laboratory.experiment_completed.connect(_complete_experiment)
-	laboratory.new_game_requested.connect(_request_new_game)
-	laboratory.robot_requested.connect(_show_robot)
+	laboratory.menu_requested.connect(_open_menu)
 	laboratory.hide()
 	collection_map = MapScene.instantiate()
 	collection_map.robot_module = inventory.robot_module
@@ -129,7 +130,7 @@ func _ready() -> void:
 	collection_map.collection_finished.connect(_show_handoff)
 	finish_button.pressed.connect(collection_map.finish_collection)
 	add_child(collection_map)
-	_build_save_controls()
+	_build_map_controls()
 	robot_dialog = RobotDialog.new()
 	robot_dialog.theme = UI.theme()
 	screen.add_child(robot_dialog)
@@ -147,6 +148,15 @@ func _ready() -> void:
 	notice_screen.add_child(discovery_notice)
 	discovery_notice.open_requested.connect(_open_discovery)
 	laboratory.discovery.visibility_changed.connect(func(): discovery_notice.timer.paused = laboratory.discovery.visible)
+	var menu_layer := CanvasLayer.new()
+	menu_layer.layer = 30
+	add_child(menu_layer)
+	pause_menu = PauseMenu.new()
+	pause_menu.persistence_enabled = persistence_enabled
+	pause_menu.opening.connect(_prepare_menu)
+	pause_menu.robot_requested.connect(_show_robot)
+	pause_menu.new_game_requested.connect(_request_new_game)
+	menu_layer.add_child(pause_menu)
 	# Existing saves can contain portions that were never manually researched.
 	var owned: Dictionary = inventory.stock.duplicate(true)
 	for id in owned:
@@ -192,7 +202,17 @@ func _robot_dialog_visibility_changed() -> void:
 	collection_map.controls_blocked = robot_dialog.visible
 	collection_map.following_mouse = false
 
-func _build_save_controls() -> void:
+func _open_menu() -> void:
+	pause_menu.open()
+
+func _prepare_menu() -> void:
+	collection_map.following_mouse = false
+	if get_viewport().gui_is_dragging():
+		get_viewport().gui_cancel_drag()
+	if preview_page.visible and preview_page.board.dragging >= 0:
+		preview_page.board.cancel_interaction()
+
+func _build_map_controls() -> void:
 	save_label = add_label(screen, "", 13, Color("a5b4cb"))
 	save_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	save_label.offset_left = -700
@@ -200,23 +220,14 @@ func _build_save_controls() -> void:
 	save_label.offset_top = -24
 	save_label.offset_bottom = -4
 	save_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	var reset_button := Button.new()
-	reset_button.text = "Nová hra"
-	map_page.add_child(reset_button)
-	reset_button.position = Vector2(28, 24)
-	reset_button.pressed.connect(_request_new_game)
+	var header := UI.row(map_page, 12)
+	header.position = Vector2(28, 24)
+	var menu_button := UI.menu_button(header)
+	menu_button.focus_mode = Control.FOCUS_NONE
+	menu_button.pressed.connect(_open_menu)
 	map_help = HelpDialog.new()
 	screen.add_child(map_help)
-	var help_button := Button.new()
-	help_button.text = "? Pomoc"
-	help_button.position = Vector2(180, 24)
-	map_page.add_child(help_button)
-	var robot_button := Button.new()
-	robot_button.text = "Robot"
-	robot_button.focus_mode = Control.FOCUS_NONE
-	robot_button.position = Vector2(320, 24)
-	map_page.add_child(robot_button)
-	robot_button.pressed.connect(_show_robot)
+	var help_button := UI.button(header, "? Pomoc")
 	help_button.pressed.connect(func(): map_help.open("Zber atómov", "Vysávač ovládaš pomocou WASD, šípok alebo podržaním ľavého tlačidla myši na mape. Oranžový otvor mieri za kurzorom a nasáva atómy do vrecka. Naraz ich unesie %d.\n\nČierna guľa môže vrecko roztrhnúť. Atómy, ktoré vyletia cez trhlinu, môžeš znova nazbierať.\n\nTlačidlo K skladaniu otvorí pracovnú plochu, kde spojíš atómy chemickými väzbami. Pred dokončením sa môžeš vrátiť k zberu. Rozpracovaný zber a skladanie sa po zatvorení hry neobnovia." % collection_map.capacity))
 	reset_confirmation = ConfirmationDialog.new()
 	reset_confirmation.exclusive = true
@@ -275,6 +286,7 @@ func _build_preview(target: Control) -> void:
 	preview_page.completed.connect(_assembly_completed)
 	preview_page.new_collection_requested.connect(_new_collection)
 	preview_page.collection_requested.connect(_open_collection)
+	preview_page.menu_requested.connect(_open_menu)
 	preview_page.board.changed.connect(_discover_assembly)
 
 func _open_collection() -> void:

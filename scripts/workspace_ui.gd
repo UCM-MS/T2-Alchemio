@@ -61,6 +61,12 @@ static func button(parent: Control, value: String) -> Button:
 	parent.add_child(node)
 	return node
 
+static func menu_button(parent: Control) -> Button:
+	var node := button(parent, "Menu")
+	node.tooltip_text = "Otvoriť menu (Esc)"
+	node.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	return node
+
 static func primary(node: Button) -> void:
 	node.add_theme_stylebox_override("normal", box(ACCENT, ACCENT, 10, 9))
 	node.add_theme_stylebox_override("hover", box(MINT, MINT, 10, 9))
@@ -93,12 +99,22 @@ static func page(parent: Control) -> VBoxContainer:
 	parent.add_child(margin)
 	return column(margin, 18)
 
-static func nav(parent: Control, active: String) -> Dictionary:
+static func nav(parent: Control, active: String, show_menu := false) -> Dictionary:
 	var bar := panel(parent, PANEL, 14, 0)
 	var strip := row(bar, 18)
 	var brand := label(strip, "ALCHEMIO", 24, TEXT, true)
-	brand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var tabs := {}
+	if show_menu:
+		var actions := row(strip, 8)
+		tabs["Menu"] = menu_button(actions)
+		tabs["Pomoc"] = button(actions, "Pomoc")
+		tabs["Pomoc"].size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var space := Control.new()
+		space.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		space.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		strip.add_child(space)
+	else:
+		brand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for title in ["Hracia plocha", "Skladanie", "Laboratórium", "Kolekcia"]:
 		var tab := button(strip, title.to_upper())
 		tab.add_theme_font_size_override("font_size", 17)

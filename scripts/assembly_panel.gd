@@ -3,6 +3,7 @@ signal return_requested
 signal completed(result: Dictionary)
 signal new_collection_requested
 signal collection_requested
+signal menu_requested
 const UI = preload("res://scripts/workspace_ui.gd")
 const DragPreview = preload("res://scripts/molecule_drag_preview.gd")
 const BoardScene = preload("res://scenes/assembly_board.tscn")
@@ -40,7 +41,8 @@ var collection_button: Button
 
 func _ready() -> void:
 	add_theme_constant_override("separation", 0)
-	var tabs := UI.nav(self, "Skladanie")
+	var tabs := UI.nav(self, "Skladanie", true)
+	tabs["Menu"].pressed.connect(func(): menu_requested.emit())
 	collection_button = tabs["Kolekcia"]
 	collection_button.disabled = false
 	collection_button.pressed.connect(func(): board.cancel_interaction(); collection_requested.emit())
@@ -49,11 +51,8 @@ func _ready() -> void:
 	back.pressed.connect(func(): board.cancel_interaction(); return_requested.emit())
 	var page := UI.page(self)
 	page.add_theme_constant_override("separation", 38)
-	var header := UI.row(page, 12)
-	heading = UI.heading(header, "PRACOVNÁ PLOCHA", "Skladanie molekúl")
-	heading.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var help := UI.button(header, "Pomoc")
-	help.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	heading = UI.heading(page, "PRACOVNÁ PLOCHA", "Skladanie molekúl")
+	var help: Button = tabs["Pomoc"]
 	workspace = UI.row(page, 12)
 	workspace.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var stock_panel := UI.panel(workspace)

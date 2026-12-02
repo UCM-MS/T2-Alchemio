@@ -1,8 +1,7 @@
 extends MarginContainer
 signal new_collection_requested
 signal progress_changed
-signal new_game_requested
-signal robot_requested
+signal menu_requested
 signal experiment_completed(id: String, products: Dictionary)
 
 const UI = preload("res://scripts/workspace_ui.gd")
@@ -48,7 +47,8 @@ var next_button: Button
 
 func _ready() -> void:
 	var layout := UI.column(self, 0)
-	var tabs := UI.nav(layout, "Laboratórium")
+	var tabs := UI.nav(layout, "Laboratórium", true)
+	tabs["Menu"].pressed.connect(func(): menu_requested.emit())
 	collection_button = tabs["Kolekcia"]
 	collection_button.disabled = false
 	collection_button.pressed.connect(func(): discovery.show_collection())
@@ -73,16 +73,9 @@ func _ready() -> void:
 	progress_bar.add_theme_stylebox_override("background", UI.box(UI.EDGE, UI.EDGE, 3, 0))
 	progress_bar.add_theme_stylebox_override("fill", UI.box(UI.ACCENT, UI.ACCENT, 3, 0))
 	progress.add_child(progress_bar)
-	var new_game := UI.button(header, "Nová hra")
-	new_game.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	new_game.pressed.connect(func(): new_game_requested.emit())
-	var robot := UI.button(header, "Robot")
-	robot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	robot.pressed.connect(func(): robot_requested.emit())
 	discovery = DiscoveryPanel.new()
 	add_child(discovery)
-	var help := UI.button(header, "Pomoc")
-	help.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var help: Button = tabs["Pomoc"]
 	help_dialog = HelpDialog.new()
 	var dialog = help_dialog
 	add_child(dialog)
