@@ -208,7 +208,7 @@ func check_bag_impact(arena: Node2D) -> void:
 	check(particle.velocity.x > 0.0 and arena.cargo.size() == 12, "Intact fabric reflects particles")
 	arena.ball_spawn_in = 0.0
 	arena._advance_balls(0.01)
-	check(arena.balls.size() == 1, "Black balls spawn and move in the collection map")
+	check(arena.balls.size() == 1, "Gamma particles spawn and move in the collection map")
 	if arena.balls.is_empty():
 		return
 	var ball = arena.balls[0]
@@ -266,10 +266,10 @@ func check_survival(main: Control, arena: Node2D) -> void:
 	ball.velocity = Vector2.RIGHT * 100.0
 	arena.collection_time = 9.95
 	arena._physics_process(0.1)
-	check(is_equal_approx(arena.ball_speed_multiplier, 1.08) and absf(atom.position.x - 230.0) < 0.001 and absf(ball.position.x - 330.8) < 0.001, "After ten seconds black balls move faster and free atoms keep their original speed")
+	check(is_equal_approx(arena.ball_speed_multiplier, 1.08) and absf(atom.position.x - 230.0) < 0.001 and absf(ball.position.x - 330.8) < 0.001, "After ten seconds gamma particles move faster and free atoms keep their original speed")
 	arena.collection_time = 19.95
 	arena._physics_process(0.1)
-	check(is_equal_approx(arena.ball_speed_multiplier, 1.16), "Black balls speed up again after twenty seconds")
+	check(is_equal_approx(arena.ball_speed_multiplier, 1.16), "Gamma particles speed up again after twenty seconds")
 
 	var ball_count: int = arena.balls.size()
 	arena.collection_time = 0.0

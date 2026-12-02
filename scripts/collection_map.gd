@@ -467,7 +467,7 @@ func _spawn_ball() -> void:
 		_add_ball(spawn, target, randf_range(145.0, 205.0))
 		return
 
-func spawn_tutorial_comet() -> void:
+func spawn_tutorial_gamma_particle() -> void:
 	var target := to_local(collector.bag.global_position)
 	var behind := collector.position.direction_to(target)
 	var padding := Vector2.ONE * Ball.RADIUS

@@ -3,6 +3,7 @@ extends Control
 signal blocking_changed(blocked: bool)
 signal laboratory_requested(oxygen_portions: int)
 signal completed
+signal skip_requested
 
 const UI = preload("res://scripts/workspace_ui.gd")
 const TutorialContent = preload("res://scripts/tutorial_content.gd")
@@ -22,9 +23,11 @@ var prompt_title: Label
 var prompt_text: Label
 var prompt_atom: Control
 var next_button: Button
+var skip_button: Button
 var next_action: Callable
 var objective: PanelContainer
 var objective_text: Label
+var objective_skip_button: Button
 var surplus_explained := false
 var single_bond_explained := false
 var overfill_explained := false
@@ -41,10 +44,14 @@ func _ready() -> void:
 	objective.offset_top = -76
 	objective.offset_bottom = -27
 	objective.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	objective_text = UI.label(objective, "", 16, UI.MINT, true)
+	var objective_row := UI.row(objective, 12)
+	objective_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	objective_text = UI.label(objective_row, "", 16, UI.MINT, true)
+	objective_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	objective_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	objective_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	objective_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	objective_skip_button = _add_skip_button(objective_row)
 	objective.hide()
 
 	prompt = ColorRect.new()
@@ -65,11 +72,22 @@ func _ready() -> void:
 	prompt_atom.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	body.add_child(prompt_atom)
 	prompt_atom.draw.connect(func(): assembly.board.draw_inspected_preview(prompt_atom))
-	next_button = UI.button(body, "Ďalej")
-	next_button.size_flags_horizontal = Control.SIZE_SHRINK_END
+	var actions := UI.row(body, 10)
+	skip_button = _add_skip_button(actions)
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	actions.add_child(spacer)
+	next_button = UI.button(actions, "Ďalej")
 	UI.primary(next_button)
 	next_button.pressed.connect(_acknowledge)
 	prompt.hide()
+
+func _add_skip_button(parent: Control) -> Button:
+	var button := UI.button(parent, "Preskočiť cvičenie")
+	button.flat = true
+	button.tooltip_text = "Začať bežný zber"
+	button.pressed.connect(skip_requested.emit)
+	return button
 
 func start_collection(map: Node2D) -> void:
 	arena = map
@@ -93,9 +111,9 @@ func is_blocking() -> bool:
 func collection_changed(count: int) -> void:
 	if step == Step.COLLECT_FIRST and count >= 2:
 		step = Step.COLLECT_REST
-		arena.spawn_tutorial_comet()
-		_show_prompt("Pozor na kométu", "Vyhni sa kométe. Ak trafí vrecko, roztrhne ho. Atómy, ktoré uniknú, znova nazbieraj.", func():
-			_show_objective("Vyhýbaj sa kométe a nazbieraj zvyšný kyslík.")
+		arena.spawn_tutorial_gamma_particle()
+		_show_prompt("Pozor na gama časticu", "Vyhni sa fialovej vlne. Ak gama častica trafí vrecko, roztrhne ho. Atómy, ktoré uniknú, znova nazbieraj.", func():
+			_show_objective("Vyhni sa gama častici a nazbieraj zvyšný kyslík.")
 		)
 	elif step == Step.COLLECT_REST and count == TutorialContent.OXYGEN_ATOMS:
 		step = Step.HANDOFF
@@ -267,6 +285,7 @@ func _show_prompt(title: String, message: String, action: Callable, show_atom :=
 	prompt_title.text = title
 	prompt_text.text = message
 	next_button.text = button_label
+	skip_button.visible = step != Step.FINISHED
 	next_action = action
 	prompt_atom.visible = show_atom
 	if show_atom:

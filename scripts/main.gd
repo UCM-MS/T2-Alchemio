@@ -155,6 +155,7 @@ func _ready() -> void:
 	tutorial.blocking_changed.connect(_tutorial_blocking_changed)
 	tutorial.laboratory_requested.connect(_open_tutorial_laboratory)
 	tutorial.completed.connect(_finish_tutorial)
+	tutorial.skip_requested.connect(_finish_tutorial)
 	tutorial_layer.add_child(tutorial)
 	laboratory.discovery.visibility_changed.connect(_sync_collection_controls)
 	map_help.visibility_changed.connect(_sync_collection_controls)
@@ -293,9 +294,9 @@ func _build_map_controls(help_button: Button) -> void:
 
 func _show_map_help() -> void:
 	var movement := "Vysávač ovládaš pomocou WASD, šípok alebo podržaním ľavého tlačidla myši na mape. Oranžový otvor mieri za kurzorom a nasáva atómy do vrecka."
-	var hazard := "Kométa môže vrecko roztrhnúť. Atómy, ktoré uniknú cez trhlinu, môžeš znova nazbierať."
+	var hazard := "Gama častica môže vrecko roztrhnúť. Atómy, ktoré uniknú cez trhlinu, môžeš znova nazbierať."
 	if not tutorial_active:
-		hazard += " Pri zásahu robota odoberie srdce. Zelený kríž obnoví srdce a modré vrecko opraví poškodené vrecko. Čierne gule postupne pribúdajú a zrýchľujú."
+		hazard += " Pri zásahu robota odoberie srdce. Zelený kríž obnoví srdce a modré vrecko opraví poškodené vrecko. Gama častice postupne pribúdajú a zrýchľujú."
 	var goal := "Nazbieraj tri atómy O. Potom klikni na K skladaniu." if tutorial_active else "Naraz unesieš %d atómov. Keď máš potrebné atómy, klikni na K skladaniu." % collection_map.capacity
 	map_help.open("Zber atómov", "\n\n".join([movement, hazard, goal]))
 
@@ -424,9 +425,12 @@ func _open_tutorial_laboratory(oxygen_portions: int) -> void:
 	tutorial.start_laboratory(tutorial_laboratory)
 
 func _finish_tutorial() -> void:
+	if not tutorial_active:
+		return
+	if get_viewport().gui_is_dragging():
+		get_viewport().gui_cancel_drag()
 	tutorial_active = false
 	save_service.entry_stage = "collection"
-	assembly_atoms.clear()
 	tutorial.stop()
 	_start_new_collection()
 

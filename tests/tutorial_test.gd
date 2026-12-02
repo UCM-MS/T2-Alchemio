@@ -33,17 +33,17 @@ func run() -> void:
 	await next(guide)
 	check(not arena.controls_blocked and game.finish_button.disabled, "Play starts with the handoff locked")
 	arena._advance_balls(1000.0)
-	check(arena.balls.is_empty(), "No comet can spawn from the normal timer")
+	check(arena.balls.is_empty(), "No gamma particle can spawn from the normal timer")
 	arena.collect_atom(0)
-	check(arena.balls.is_empty(), "One atom does not trigger a comet")
+	check(arena.balls.is_empty(), "One atom does not trigger a gamma particle")
 	arena.collect_atom(1)
-	check(arena.balls.size() == 1 and arena.controls_blocked and guide.prompt_title.text.contains("kométu"), "Second atom spawns a comet and stops play for the warning")
-	await capture("comet")
+	check(arena.balls.size() == 1 and arena.controls_blocked and guide.prompt_title.text.contains("gama časticu"), "Second atom spawns a gamma particle and stops play for the warning")
+	await capture("gamma-particle")
 	await next(guide)
 	var bag = arena.collector.bag
 	arena.balls[0].position = arena.to_local(bag.global_position + Vector2.UP * 30)
 	arena._advance_balls(0.0)
-	check(not bag.tears.is_empty(), "Tutorial comet uses the real bag collision")
+	check(not bag.tears.is_empty(), "Tutorial gamma particle uses the real bag collision")
 	var escaping = bag.atoms[0]
 	escaping.position = bag.tears[0] * (bag.INNER_RADIUS + 2.0)
 	escaping.velocity = bag.tears[0] * 100.0
@@ -151,6 +151,23 @@ func run() -> void:
 	game._request_new_game()
 	game.reset_confirmation.get_ok_button().pressed.emit()
 	check(game.tutorial_active and game.tutorial.is_blocking(), "New game from pause also restarts the tutorial")
+	await process_frame
+	click(game.tutorial.skip_button)
+	check(not game.tutorial_active and not game.tutorial.is_blocking() and game.map_page.visible, "Skipping from the first prompt opens the campaign")
+	check(game.save_service.load_progress().data.entry_stage == "collection", "Skipping writes the normal collection checkpoint")
+	game.queue_free()
+	await process_frame
+	game = new_main("res://scenes/main.tscn")
+	check(not game.tutorial_active and game.map_page.visible and game.collection_map.free_atoms.size() == 48, "Continuing after skipping opens the normal map")
+	game._reset_game()
+	await process_frame
+	guide = game.tutorial
+	await next(guide)
+	await next(guide)
+	game.collection_map.collect_atom(0)
+	click(guide.objective_skip_button)
+	check(not game.tutorial_active and not guide.objective.visible and game.collection_map.cargo.is_empty(), "Skipping from the active lesson starts with an empty campaign collection")
+	check(game.research.researched.is_empty() and game.inventory.stock.values().all(func(count): return count == 0), "Skipping does not grant tutorial materials or discoveries")
 	game.queue_free()
 	await process_frame
 	for suffix in ["", ".bak", ".tmp"]:
@@ -158,7 +175,7 @@ func run() -> void:
 	for message in failures:
 		push_error(message)
 	if failures.is_empty():
-		print("TUTORIAL PASS: three O, shells, O2, surplus, Mg shelf, drag targets, heating, glow, balanced reaction, product, campaign")
+		print("TUTORIAL PASS: collection, assembly, laboratory, campaign, skip from prompt and active lesson, reload")
 	quit(0 if failures.is_empty() else 1)
 
 func new_main(path: String):

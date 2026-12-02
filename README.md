@@ -25,7 +25,9 @@ Webový balík sa distribuuje samostatne. Ak máš iba zdrojové súbory z repoz
 
 ## Ovládanie a prvý pokus
 
-V cvičení nazbieraš tri atómy kyslíka. Naučíš sa ovládať vysávač, vyhnúť sa kométe a preskúmať elektrónové vrstvy. Zostavíš O₂, presunieš ho do inventára a tretie O necháš na ploche. V cvičnom laboratóriu presunieš O₂ do atmosféry, dve porcie horčíka z police na stojan a modelovým ohrevom spustíš reakciu **2 Mg + O₂ → 2 MgO**. Po odobratí produktu začne bežný zber vodíka a kyslíka. Ak z hry odídeš počas cvičenia, pri pokračovaní sa cvičenie spustí od začiatku.
+Tlačidlom **Preskočiť cvičenie** môžeš kedykoľvek začať bežný zber. Pri ďalšom spustení budeš pokračovať v hre.
+
+V cvičení nazbieraš tri atómy kyslíka. Naučíš sa ovládať vysávač, vyhnúť sa gama častici a preskúmať elektrónové vrstvy. Zostavíš O₂, presunieš ho do inventára a tretie O necháš na ploche. V cvičnom laboratóriu presunieš O₂ do atmosféry, dve porcie horčíka z police na stojan a modelovým ohrevom spustíš reakciu **2 Mg + O₂ → 2 MgO**. Po odobratí produktu začne bežný zber vodíka a kyslíka. Ak z hry odídeš počas cvičenia, pri pokračovaní sa cvičenie spustí od začiatku.
 
 Skús si ako prvú molekulu poskladať **vodu (H₂O)** a priviesť ju v laboratóriu do varu.
 

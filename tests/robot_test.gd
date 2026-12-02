@@ -123,17 +123,17 @@ func run() -> void:
 	atom.velocity = Vector2.ZERO
 	var behind_ball: Vector2 = atom.position
 	arena.ability_cooldown = 0.0
-	check(arena.activate_ability(), "Hook can be cast toward a black ball")
+	check(arena.activate_ability(), "Hook can be cast toward a gamma particle")
 	arena._advance_hook(0.8)
-	check(arena.hook_target == ball, "The first black ball shields the atom behind it from the hook")
+	check(arena.hook_target == ball, "The first gamma particle shields the atom behind it from the hook")
 	arena._advance_balls(0.1)
-	check(ball.position == ball_start, "A gripped black ball is suspended")
+	check(ball.position == ball_start, "A gripped gamma particle is suspended")
 	arena._advance_hook(0.15)
 	arena._advance_hook(1.1)
 	var ball_drop: Vector2 = ball.position
 	arena._advance_hook(0.5)
 	arena._advance_balls(0.1)
-	check(arena.balls.has(ball) and ball_drop.x < ball_start.x and absf(ball_drop.x - ball.position.x - 3.2) < 0.001, "A released black ball keeps drifting in the direction of the pull")
+	check(arena.balls.has(ball) and ball_drop.x < ball_start.x and absf(ball_drop.x - ball.position.x - 3.2) < 0.001, "A released gamma particle keeps drifting in the direction of the pull")
 	check(atom.position == behind_ball and arena.cargo.size() == 1, "Each cast moves only one target and adds nothing to the bag")
 
 	for id in [1, 2]:
@@ -162,7 +162,7 @@ func run() -> void:
 	key.physical_keycode = KEY_SPACE
 	key.pressed = true
 	arena._unhandled_key_input(key)
-	check(atom.velocity.is_equal_approx(Vector2(-65.0, -18.0)) and ball.velocity.is_equal_approx(Vector2(-150.0, -25.0)), "Space activates the water pulse and reverses nearby atoms and black balls")
+	check(atom.velocity.is_equal_approx(Vector2(-65.0, -18.0)) and ball.velocity.is_equal_approx(Vector2(-150.0, -25.0)), "Space activates the water pulse and reverses nearby atoms and gamma particles")
 	game._process(0.0)
 	check(game.ability_icon.seconds == 5.0, "Map displays the cooldown")
 
