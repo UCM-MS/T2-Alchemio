@@ -182,6 +182,7 @@ static func tint(symbol: String) -> Color:
 		"H", "H₂": return Color("#e0e3e5")
 		"O", "O₂": return Color("#ff7474")
 		"C": return Color("#bac3cd")
+		"Mg", "MgO": return Color("#a6dfb0")
 	return MINT
 
 static func pigment(symbol: String) -> Color:
@@ -189,6 +190,7 @@ static func pigment(symbol: String) -> Color:
 		"H", "H₂": return Color("#56636d")
 		"O", "O₂": return Color("#542f39")
 		"C": return Color("#303c47")
+		"Mg", "MgO": return Color("#27423a")
 	return ACTIVE
 
 static func badge(parent: Control, symbol: String, diameter: int) -> Label:

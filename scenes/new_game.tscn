@@ -3,4 +3,4 @@
 [ext_resource type="PackedScene" path="res://scenes/main.tscn" id="1"]
 
 [node name="Main" instance=ExtResource("1")]
-start_on_map = true
+start_tutorial = true

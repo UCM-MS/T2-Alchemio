@@ -89,6 +89,8 @@ func _update_save_state() -> String:
 	var loaded := save_service.load_progress()
 	continue_button.disabled = not loaded.has("data")
 	continue_button.tooltip_text = "Uložená hra nie je dostupná." if continue_button.disabled else ""
+	if loaded.has("data") and loaded.data.entry_stage == "tutorial":
+		continue_button.tooltip_text = "Cvičenie sa spustí od začiatku."
 	_show_status("Uloženú hru sa nepodarilo načítať." if loaded.status == "invalid" else "")
 	return loaded.status
 
@@ -108,6 +110,7 @@ func _request_new_game() -> void:
 		UI.popup_confirmation(reset_dialog)
 
 func _reset_and_start() -> void:
+	save_service.entry_stage = "tutorial"
 	if save_service.reset_progress(Inventory.new(), Research.new()):
 		_start_game(NEW_GAME_SCENE)
 	else:

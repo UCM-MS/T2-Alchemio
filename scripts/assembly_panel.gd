@@ -8,6 +8,7 @@ const UI = preload("res://scripts/workspace_ui.gd")
 const DragPreview = preload("res://scripts/molecule_drag_preview.gd")
 const BoardScene = preload("res://scenes/assembly_board.tscn")
 const HelpDialog = preload("res://scripts/help_dialog.gd")
+const TutorialContent = preload("res://scripts/tutorial_content.gd")
 const CONTROLS_HELP := """Ľavé tlačidlo
 Potiahni atóm alebo molekulu. Ak má atóm otvorené elektrónové vrstvy, presunie sa iba on. Klik ukáže vonkajšiu vrstvu, dvojklik všetky vrstvy.
 
@@ -36,8 +37,11 @@ var result_page: VBoxContainer
 var delete_button: Button
 var result: Dictionary = {}
 var heading: Label
+var canvas_label: Label
 var assembly_goal: Label
 var collection_button: Button
+var back_button: Button
+var tutorial_mode := false
 
 func _ready() -> void:
 	add_theme_constant_override("separation", 0)
@@ -46,9 +50,9 @@ func _ready() -> void:
 	collection_button = tabs["Kolekcia"]
 	collection_button.disabled = false
 	collection_button.pressed.connect(func(): board.cancel_interaction(); collection_requested.emit())
-	var back: Button = tabs["Hracia plocha"]
-	back.disabled = false
-	back.pressed.connect(func(): board.cancel_interaction(); return_requested.emit())
+	back_button = tabs["Hracia plocha"]
+	back_button.disabled = false
+	back_button.pressed.connect(func(): board.cancel_interaction(); return_requested.emit())
 	var page := UI.page(self)
 	page.add_theme_constant_override("separation", 38)
 	heading = UI.heading(page, "PRACOVNÁ PLOCHA", "Skladanie molekúl")
@@ -65,7 +69,7 @@ func _ready() -> void:
 	var canvas := UI.panel(workspace, UI.CANVAS)
 	canvas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var center := UI.column(canvas, 0)
-	UI.label(center, "MOLEKULÁRNA PLOCHA", 13, UI.MUTED, true)
+	canvas_label = UI.label(center, "MOLEKULÁRNA PLOCHA", 13, UI.MUTED, true)
 	var sidebar := UI.panel(workspace)
 	sidebar.custom_minimum_size.x = 246
 	controls = UI.column(sidebar, 8)
@@ -80,9 +84,13 @@ func _ready() -> void:
 	help_dialog.illustration.texture = DUET_IMAGE
 	var help_arrow := help_dialog.add_button("Kovalentná väzba →", true)
 	help.pressed.connect(func():
+		help_arrow.visible = not tutorial_mode
 		help_arrow.text = "Kovalentná väzba →"
 		help_dialog.illustration.hide()
-		help_dialog.open("Ovládanie", CONTROLS_HELP)
+		var message := CONTROLS_HELP
+		if tutorial_mode:
+			message = "Kliknutím na O ukážeš vonkajšiu elektrónovú vrstvu. Dvojklik ukáže všetky vrstvy.\n\nMedzi dvoma O potiahni pravým tlačidlom dvakrát, aby vzniklo O₂. Červenú väzbu vyber kliknutím a zruš klávesom Delete.\n\nO₂ potiahni ľavým tlačidlom do inventára. Tretie O nechaj na ploche."
+		help_dialog.open("Ovládanie", message)
 	)
 	help_arrow.pressed.connect(func():
 		var show_bonds := help_dialog.title != "Kovalentná väzba"
@@ -127,12 +135,31 @@ func begin(records: Array[Dictionary]) -> void:
 	board.load_atoms(records)
 	_refresh_stock()
 
+func configure_tutorial() -> void:
+	tutorial_mode = true
+	board.configure_tutorial()
+	heading.text = "Skladanie O₂"
+	canvas_label.text = "KOVALENTNÉ VÄZBY"
+	assembly_goal.text = "Zostav O₂. Tretie O nechaj na ploche."
+	back_button.disabled = true
+	collection_button.disabled = true
+
+func tutorial_stock() -> Dictionary:
+	var products := {}
+	for item in board.graph.packed_items.values():
+		products[item.stock_id] = products.get(item.stock_id, 0) + 1
+	return products
+
+func tutorial_ready_to_finish() -> bool:
+	return tutorial_stock() == TutorialContent.ASSEMBLY_PRODUCTS and board.graph.bonds.is_empty()
+
 func _refresh_stock() -> void:
 	for child in stock.get_children():
 		stock.remove_child(child)
 		child.queue_free()
 	if board.graph.packed_items.is_empty():
-		var hint := UI.label(stock, "Ľavým tlačidlom sem potiahni atóm alebo molekulu, ktorú chceš vziať do laboratória.", 15, UI.MUTED)
+		var message := "Ľavým tlačidlom sem potiahni O₂." if tutorial_mode else "Ľavým tlačidlom sem potiahni atóm alebo molekulu, ktorú chceš vziať do laboratória."
+		var hint := UI.label(stock, message, 15, UI.MUTED)
 		hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		return
 	var stacks := {}
@@ -176,24 +203,38 @@ func _update_status() -> void:
 	var portions := PackedStringArray()
 	for formula in counts:
 		portions.append("%s × %d" % [formula, counts[formula]])
-	status.text = ("Do laboratória: " + ", ".join(portions) if not portions.is_empty() else "Inventár je prázdny.") + "\nAtómy na ploche: %d" % board.graph.atoms.size()
-	finish_button.disabled = (board.graph.atoms.is_empty() and board.graph.packed_items.is_empty()) or board.graph.finalized
+	var prefix := "V inventári: " if tutorial_mode else "Do laboratória: "
+	status.text = (prefix + ", ".join(portions) if not portions.is_empty() else "Inventár je prázdny.") + "\nAtómy na ploche: %d" % board.graph.atoms.size()
+	finish_button.disabled = not _can_finish()
+
+func _can_finish() -> bool:
+	if board.graph.finalized:
+		return false
+	if tutorial_mode:
+		return tutorial_ready_to_finish()
+	return not board.graph.atoms.is_empty() or not board.graph.packed_items.is_empty()
 
 func request_finish() -> void:
-	if board.graph.finalized or (board.graph.atoms.is_empty() and board.graph.packed_items.is_empty()):
+	if not _can_finish():
 		return
 	board.cancel_interaction()
-	if not board.graph.atoms.is_empty():
+	if not tutorial_mode and not board.graph.atoms.is_empty():
 		confirmation.dialog_text = "Na ploche zostáva %d atómov vrátane atómov v molekulách. Zahodia sa. Do laboratória prenesieš iba položky v inventári (%d)." % [board.graph.atoms.size(), board.graph.packed_items.size()]
 		confirmation.popup_centered(Vector2i(540, 180))
 	else:
 		finalize_assembly()
 
 func finalize_assembly() -> void:
-	if board.graph.finalized:
+	if board.graph.finalized or (tutorial_mode and not _can_finish()):
 		return
 	result = board.graph.finalize()
 	confirmation.hide()
+	if tutorial_mode:
+		board.queue_redraw()
+		_refresh_stock()
+		_update_status()
+		completed.emit(result.duplicate(true))
+		return
 	workspace.hide()
 	result_page.show()
 	heading.text = "Výsledok skladania"

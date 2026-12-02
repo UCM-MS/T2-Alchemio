@@ -1,6 +1,7 @@
 extends RefCounted
 ## Chemical graph only; collection attachments and screen positions never enter it.
 const Catalog = preload("res://scripts/catalog.gd")
+const TutorialContent = preload("res://scripts/tutorial_content.gd")
 const VALENCE_LIMITS := {"H": 1, "O": 2, "N": 3, "C": 4}
 var atoms: Dictionary = {}
 var bonds: Dictionary = {}
@@ -8,11 +9,13 @@ var bonds: Dictionary = {}
 var packed_items: Dictionary = {}
 var finalized := false
 var templates: Array = []
+var tutorial_mode := false
 
 func _init() -> void:
 	configure_elements(["H", "O"])
 
 func configure_elements(elements: Array) -> void:
+	tutorial_mode = false
 	templates.clear()
 	for substance in Catalog.load_data()["substances"]:
 		var available: bool = substance.get("assembly", true)
@@ -21,6 +24,10 @@ func configure_elements(elements: Array) -> void:
 				available = false
 		if available:
 			templates.append(substance)
+
+func configure_tutorial() -> void:
+	configure_elements(["O"])
+	tutorial_mode = true
 
 func add_atoms(records: Array[Dictionary]) -> void:
 	if finalized:
@@ -72,6 +79,13 @@ func remove_bond(key: String) -> bool:
 
 func order_between(a: int, b: int) -> int:
 	return int(bonds.get(edge_key(a, b), {}).get("order", 0))
+
+func bond_order_total(atom_id: int) -> int:
+	var total := 0
+	for bond in bonds.values():
+		if bond.a == atom_id or bond.b == atom_id:
+			total += int(bond.order)
+	return total
 
 func components() -> Array:
 	var groups: Array = []
@@ -176,6 +190,8 @@ func transfer_item(id: int) -> Dictionary:
 func pack_atom(id: int) -> bool:
 	var item := transfer_item(id)
 	if item.is_empty() or item.stock_id.is_empty():
+		return false
+	if tutorial_mode and item.stock_id != TutorialContent.OXYGEN_ID:
 		return false
 	for member in item.atoms:
 		atoms.erase(member)

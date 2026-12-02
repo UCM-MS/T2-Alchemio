@@ -3,9 +3,11 @@ signal inventory_changed
 signal changed
 signal feedback(message: String)
 signal bond_selection_changed(has_selection: bool)
+signal atom_inspected(id: int, all_shells: bool)
 const UI = preload("res://scripts/workspace_ui.gd")
 const DragPreview = preload("res://scripts/molecule_drag_preview.gd")
 const Graph = preload("res://scripts/assembly_graph.gd")
+const TutorialContent = preload("res://scripts/tutorial_content.gd")
 const FONT = preload("res://assets/fonts/NotoSans.ttf")
 const RADIUS := 25.0
 const CLICK_DRAG_THRESHOLD := 5.0
@@ -33,6 +35,8 @@ var electron_orbit_phase := 0.0
 var recognized: Array = []
 var element_colors := {}
 var element_shells := {}
+var bond_editing_enabled := true
+var packing_enabled := true
 
 func _ready() -> void:
 	visibility_changed.connect(func():
@@ -66,15 +70,32 @@ func load_atoms(records: Array[Dictionary]) -> void:
 	for id in graph.atoms:
 		if not positions.has(id):
 			var index := positions.size()
-			positions[id] = _free_position(Vector2(70 + (index % 6) * 95, 100 + floori(index / 6.0) * 130))
+			var preferred := Vector2(70 + (index % 6) * 95, 100 + floori(index / 6.0) * 130)
+			if graph.tutorial_mode:
+				preferred = TutorialContent.BOARD_POSITIONS[id]
+			positions[id] = _free_position(preferred)
 	_clamp_positions()
 	_refresh()
 
 func connect_atoms(a: int, b: int, order: int) -> bool:
+	if not bond_editing_enabled:
+		return false
 	var accepted: bool = graph.set_bond(a, b, order)
 	if accepted:
 		_refresh()
 	return accepted
+
+func configure_tutorial() -> void:
+	graph.configure_tutorial()
+	bond_editing_enabled = false
+	packing_enabled = false
+
+func inspect_atom(id: int, all_shells: bool) -> void:
+	if inspected_atom != id:
+		electron_orbit_phase = 0.0
+	inspected_atom = id
+	show_all_shells = all_shells
+	queue_redraw()
 
 func delete_selected_bond() -> void:
 	if graph.remove_bond(selected_bond):
@@ -165,7 +186,7 @@ func _gui_input(event: InputEvent) -> void:
 
 func _begin_drag(event: InputEventMouseButton, right_button: bool) -> void:
 	var id := _atom_at(event.position)
-	if right_button and id < 0:
+	if right_button and (id < 0 or not bond_editing_enabled):
 		return
 	grab_focus()
 	_select_bond("" if id >= 0 else _bond_at(event.position))
@@ -205,10 +226,10 @@ func _finish_drag(point: Vector2) -> void:
 			_end_drag()
 		return
 	elif not drag_moved and target_id == dragging:
-		if inspected_atom != dragging:
-			electron_orbit_phase = 0.0
-		inspected_atom = dragging
-		show_all_shells = double_click
+		inspect_atom(target_id, double_click)
+		_end_drag()
+		atom_inspected.emit(target_id, show_all_shells)
+		return
 	_end_drag()
 
 func _update_drag_preview(point: Vector2) -> void:
@@ -244,9 +265,13 @@ func _over_inventory(point: Vector2) -> bool:
 	return inventory_target != null and inventory_target.get_global_rect().has_point(get_global_transform() * point)
 
 func pack_atom(id: int) -> bool:
+	if not packing_enabled:
+		feedback.emit("Inventár použiješ po zostavení O₂.")
+		return false
 	if not graph.pack_atom(id):
 		if graph.atoms.has(id):
-			feedback.emit("Zostavu nemožno vložiť do inventára. Skontroluj zapojenie kovalentných väzieb.")
+			var message := "Do inventára vlož O₂. Voľný atóm nechaj na ploche." if graph.tutorial_mode else "Zostavu nemožno vložiť do inventára. Skontroluj zapojenie kovalentných väzieb."
+			feedback.emit(message)
 		return false
 	cancel_interaction()
 	_refresh()
@@ -358,23 +383,27 @@ func _draw() -> void:
 		if inspected_atom not in group.atom_ids:
 			draw_string(FONT, Vector2(origin.x - 20, maxf(22, origin.y - 38)), group.substance.display_formula, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color("7ed9c3"))
 	if graph.atoms.has(inspected_atom):
-		var element: String = graph.atoms[inspected_atom].element
-		var shared := 0
-		for bond in graph.bonds.values():
-			if bond.a == inspected_atom or bond.b == inspected_atom:
-				shared += int(bond.order)
-		_draw_electron_shells(positions[inspected_atom], element, shared, formal_symbols.has(inspected_atom))
+		_draw_electron_shells(self, positions[inspected_atom], inspected_atom, formal_symbols.has(inspected_atom))
 	for id in graph.atoms:
-		var symbol: String = graph.atoms[id]["element"]
-		var tint: Color = element_colors.get(symbol, Color.WHITE)
-		symbol = formal_symbols.get(id, symbol)
-		var point: Vector2 = positions[id]
-		draw_circle(point, RADIUS, UI.pigment(graph.atoms[id].element), true, -1, true)
-		draw_arc(point, RADIUS, 0, TAU, 48, tint, 2, true)
-		if matched.has(id):
-			draw_arc(point, RADIUS + 5, 0, TAU, 48, Color("7ed9c3"), 2, true)
-		var width := FONT.get_string_size(symbol, HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x
-		draw_string(FONT, point + Vector2(-width / 2, 8), symbol, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, tint)
+		var element: String = graph.atoms[id].element
+		_draw_atom(self, positions[id], element, formal_symbols.get(id, element), matched.has(id))
+
+func draw_inspected_preview(canvas: Control) -> void:
+	if not graph.atoms.has(inspected_atom):
+		return
+	var center := canvas.size * Vector2(0.5, 0.57)
+	var element: String = graph.atoms[inspected_atom].element
+	_draw_electron_shells(canvas, center, inspected_atom, false)
+	_draw_atom(canvas, center, element, element, false)
+
+func _draw_atom(canvas: CanvasItem, point: Vector2, element: String, symbol: String, matched: bool) -> void:
+	var tint: Color = element_colors.get(element, Color.WHITE)
+	canvas.draw_circle(point, RADIUS, UI.pigment(element), true, -1, true)
+	canvas.draw_arc(point, RADIUS, 0, TAU, 48, tint, 2, true)
+	if matched:
+		canvas.draw_arc(point, RADIUS + 5, 0, TAU, 48, Color("7ed9c3"), 2, true)
+	var width := FONT.get_string_size(symbol, HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x
+	canvas.draw_string(FONT, point + Vector2(-width / 2, 8), symbol, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, tint)
 
 func _shells_for(atomic_number: int) -> Array:
 	# The first 20 neutral elements fit this filling sequence. Later elements
@@ -391,10 +420,12 @@ func _shells_for(atomic_number: int) -> Array:
 		remaining -= count
 	return shells
 
-func _draw_electron_shells(center: Vector2, element: String, shared: int, is_carbon_monoxide: bool) -> void:
+func _draw_electron_shells(canvas: CanvasItem, center: Vector2, atom_id: int, is_carbon_monoxide: bool) -> void:
+	var element: String = graph.atoms[atom_id].element
 	var shells: Array = element_shells.get(element, [])
 	if shells.is_empty():
 		return
+	var shared: int = graph.bond_order_total(atom_id)
 	var outer := shells.size() - 1
 	var own: int = shells[outer]
 	if is_carbon_monoxide:
@@ -404,17 +435,17 @@ func _draw_electron_shells(center: Vector2, element: String, shared: int, is_car
 	var spacing := minf(10.0, 20.0 / maxf(1, shells.size() - 1))
 	for layer in range(0 if show_all_shells else outer, shells.size()):
 		var radius := 34.0 + (layer if show_all_shells else 0) * spacing
-		draw_arc(center, radius, 0.0, TAU, 64, Color.WHITE, 1.5, true)
+		canvas.draw_arc(center, radius, 0.0, TAU, 64, Color.WHITE, 1.5, true)
 		var count: int = total if layer == outer else shells[layer]
 		var rotation_offset := PI / 4.0 if layer % 2 == 1 else 0.0
 		var orbit := -electron_orbit_phase if layer % 2 == 1 else electron_orbit_phase
 		for electron in range(count):
 			var angle := -PI / 2.0 + rotation_offset + orbit + TAU * electron / count
 			var color := SHARED_ELECTRON_COLOR if layer == outer and electron >= own else ELECTRON_COLOR
-			draw_circle(center + Vector2.from_angle(angle) * radius, minf(5.0, spacing * 0.49), color, true, -1.0, true)
+			canvas.draw_circle(center + Vector2.from_angle(angle) * radius, minf(5.0, spacing * 0.49), color, true, -1.0, true)
 
 	var label := "%d/%d" % [total, goal]
 	var label_color := ELECTRON_COLOR if total > goal else Color("7ed9c3") if total == goal else Color.WHITE
 	var label_width := FONT.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
 	var top_radius := 34.0 + (outer * spacing if show_all_shells else 0.0)
-	draw_string(FONT, center + Vector2(-label_width / 2, -top_radius - 9), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, label_color)
+	canvas.draw_string(FONT, center + Vector2(-label_width / 2, -top_radius - 9), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, label_color)
