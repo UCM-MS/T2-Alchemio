@@ -11,7 +11,7 @@ const DragPreview = preload("res://scripts/molecule_drag_preview.gd")
 const Graph = preload("res://scripts/assembly_graph.gd")
 const TutorialContent = preload("res://scripts/tutorial_content.gd")
 const BondShatter = preload("res://scripts/bond_shatter.gd")
-const SHATTER_SOUND = preload("res://assets/bond_shatter.wav")
+const SHATTER_SOUND_PATH := "res://assets/bond_shatter.wav"
 const FONT = preload("res://assets/fonts/NotoSans.ttf")
 const RADIUS := 25.0
 const CLICK_DRAG_THRESHOLD := 5.0
@@ -70,7 +70,6 @@ func _ready() -> void:
 	resized.connect(_clamp_positions)
 	get_window().focus_exited.connect(cancel_interaction)
 	shatter_sound = AudioStreamPlayer.new()
-	shatter_sound.stream = SHATTER_SOUND
 	add_child(shatter_sound)
 
 func _process(delta: float) -> void:
@@ -165,7 +164,13 @@ func _shatter_oxygen_bonds() -> void:
 		var inset := minf(RADIUS, a.distance_to(b) * 0.4)
 		shatter.add_bond(a + direction * inset, b - direction * inset)
 		graph.remove_bond(key)
-	if DisplayServer.get_name() != "headless":
+	if shatter_sound.stream == null:
+		# A branch switch can leave the source WAV present before Godot imports it.
+		if FileAccess.file_exists(SHATTER_SOUND_PATH):
+			shatter_sound.stream = AudioStreamWAV.load_from_file(SHATTER_SOUND_PATH)
+		elif ResourceLoader.exists(SHATTER_SOUND_PATH, "AudioStreamWAV"):
+			shatter_sound.stream = ResourceLoader.load(SHATTER_SOUND_PATH, "AudioStreamWAV") as AudioStreamWAV
+	if shatter_sound.stream != null and DisplayServer.get_name() != "headless":
 		shatter_sound.play()
 
 func _is_unstable_oxygen_bond(bond: Dictionary) -> bool:
