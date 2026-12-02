@@ -37,7 +37,6 @@ var research_button: Button
 var collection_button: Button
 var rows: Dictionary = {}
 var sample_label: Label
-var summary: Label
 var return_button: Button
 var empty_label: Label
 var cards_area: ScrollContainer
@@ -47,31 +46,23 @@ var goals_label: Label
 var next_button: Button
 
 func _ready() -> void:
-	var layout := UI.column(self, 0)
-	var tabs := UI.nav(layout, "Laboratórium", true)
-	tabs["Menu"].pressed.connect(func(): menu_requested.emit())
-	collection_button = tabs["Kolekcia"]
-	collection_button.disabled = false
-	collection_button.pressed.connect(func(): discovery.show_collection())
-	next_button = tabs["Hracia plocha"]
-	next_button.tooltip_text = "Nový zber"
-	next_button.pressed.connect(func(): new_collection_requested.emit())
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	layout.add_child(scroll)
+	add_child(scroll)
 	var page := UI.page(scroll)
 	page.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var header := UI.row(page, 10)
-	var heading := UI.heading(header, "POKUSY A REAKCIE", "Laboratórium")
-	var garage := UI.button(header, "Garáž")
-	garage.name = "GarageButton"
-	garage.custom_minimum_size.x = 132
-	garage.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	garage.pressed.connect(func(): garage_requested.emit())
+	var header := UI.row(page, 12)
+	var actions := UI.game_actions(header)
+	actions.menu.pressed.connect(func(): menu_requested.emit())
+	collection_button = actions.collection
+	collection_button.pressed.connect(func(): discovery.show_collection())
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(spacer)
+	var garage := UI.button(header, "Garáž")
+	garage.name = "GarageButton"
+	garage.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	garage.pressed.connect(func(): garage_requested.emit())
 	var progress := UI.column(header, 4)
 	progress.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	progress_label = UI.label(progress, "", 14, UI.MUTED)
@@ -83,7 +74,7 @@ func _ready() -> void:
 	progress.add_child(progress_bar)
 	discovery = DiscoveryPanel.new()
 	add_child(discovery)
-	var help: Button = tabs["Pomoc"]
+	var help: Button = actions.help
 	help_dialog = HelpDialog.new()
 	var dialog = help_dialog
 	add_child(dialog)
@@ -94,37 +85,30 @@ func _ready() -> void:
 		"POSTUP\nUhlík odomkne prvé úspešné spaľovanie vodíka a prvá elektrolýza vody. V druhej etape dokonči oba pokusy s tuhým uhlíkom a over vplyv CO₂ na vodu. Doplnkové pokusy môžeš skúšať kedykoľvek po ich sprístupnení.",
 		"ULOŽENIE\nZásoba, objavy a dokončené pokusy sa ukladajú. Po načítaní sú všetky porcie späť v zásobe."
 	])))
-	UI.label(page, "SPÔSOB POKUSU", 13, UI.MUTED, true)
 	var station_row := UI.row(page, 10)
 	var station_group := ButtonGroup.new()
 	for id in ["combustion", "liquid"]:
 		var button := Button.new()
 		button.text = "Kvapaliny a roztoky" if id == "liquid" else "Spaľovanie"
-		button.custom_minimum_size = Vector2(294, 56)
-		button.add_theme_font_size_override("font_size", 18)
+		button.custom_minimum_size = Vector2(210, 44)
 		button.toggle_mode = true
 		button.button_group = station_group
 		button.pressed.connect(_select_station.bind(id))
 		station_row.add_child(button)
 		station_buttons[id] = button
-	var workspace := UI.row(page, 12)
+	var workspace := UI.row(page, 26)
 	workspace.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var stock_panel := UI.panel(workspace)
-	stock_panel.custom_minimum_size.x = 242
-	var tray := UI.column(stock_panel, 8)
-	UI.label(tray, "ZÁSOBA LÁTOK", 14, UI.MUTED, true)
-	UI.divider(tray)
-	summary = UI.label(tray, "", 13, UI.MUTED)
-	empty_label = UI.label(tray, "Prázdna zásoba", 16)
+	var tray := UI.column(workspace, 10)
+	tray.custom_minimum_size.x = 230
+	UI.label(tray, "Zásoba látok", 16, UI.TEXT, true)
+	empty_label = UI.label(tray, "Prázdna zásoba", 14, UI.MUTED)
 	var cards := UI.scroll_column(tray)
 	cards_area = cards.get_parent()
 	waste_bin = WasteBin.new()
 	tray.add_child(waste_bin)
 	waste_bin.portion_dropped.connect(_discard_stock)
-	var canvas := UI.panel(workspace, UI.CANVAS)
-	canvas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var center := UI.column(canvas, 5)
-	UI.label(center, "POKUSNÁ PLOCHA", 13, UI.MUTED, true)
+	var center := UI.column(workspace, 8)
+	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	flask = Apparatus.new()
 	flask.experiment = experiment
 	flask.custom_minimum_size = Vector2(300, 174)
@@ -133,10 +117,10 @@ func _ready() -> void:
 	center.add_child(flask)
 	sample_label = UI.label(center, "", 15)
 	sample_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var actions := UI.row(center, 8)
-	return_button = UI.button(actions, "Vrátiť obsah")
+	var sample_actions := UI.row(center, 8)
+	return_button = UI.button(sample_actions, "Vrátiť obsah")
 	return_button.pressed.connect(_return_sample)
-	research_button = UI.button(actions, "Karta látky")
+	research_button = UI.button(sample_actions, "Karta látky")
 	research_button.pressed.connect(_investigate)
 	output_row = HFlowContainer.new()
 	center.add_child(output_row)
@@ -150,19 +134,15 @@ func _ready() -> void:
 		outlet_buttons[substance.id] = outlet
 	goals_label = UI.label(center, "", 13, UI.MUTED)
 	goals_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var settings_panel := UI.panel(workspace)
-	settings_panel.custom_minimum_size.x = 282
-	var settings := UI.column(settings_panel, 8)
-	UI.label(settings, "NASTAVENIE POKUSU", 13, UI.MUTED, true)
-	UI.divider(settings)
-	UI.label(settings, "Pomôcka", 14, UI.MUTED)
+	var settings := UI.column(workspace, 10)
+	settings.custom_minimum_size.x = 258
+	UI.label(settings, "Prístroj", 16, UI.TEXT, true)
 	instrument_select = OptionButton.new()
 	instrument_select.fit_to_longest_item = false
 	instrument_select.item_selected.connect(_choose_instrument)
 	settings.add_child(instrument_select)
 	var details := UI.scroll_column(settings)
 	details.get_parent().custom_minimum_size.y = 78
-	UI.label(details, "Reakcia", 14, UI.MUTED)
 	equation_label = UI.label(details, "", 17, UI.MINT, true)
 	equation_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	temperature_label = UI.label(details, "", 15)
@@ -186,6 +166,11 @@ func _ready() -> void:
 		tool_buttons.add_child(button)
 		UI.primary(button)
 		action_buttons[id] = button
+	next_button = UI.button(page, "Nový zber  →")
+	next_button.size_flags_horizontal = Control.SIZE_SHRINK_END
+	next_button.custom_minimum_size = Vector2(170, 44)
+	next_button.pressed.connect(func(): new_collection_requested.emit())
+	UI.primary(next_button)
 	experiment.process_changed.connect(_process_notice)
 	experiment.reaction_completed.connect(_reaction_completed)
 
@@ -194,9 +179,9 @@ func _ready() -> void:
 		button.substance_id = substance.id
 		button.formula = substance.display_formula
 		button.tooltip_text = "Kliknutie alebo presunutie pridá jednu porciu do prístroja"
-		button.custom_minimum_size.y = 76
-		button.add_theme_stylebox_override("normal", UI.stock_card_style())
-		button.add_theme_stylebox_override("hover", UI.box(Color("#285568"), UI.TEAL, 15, 11, 2))
+		button.custom_minimum_size.y = 58
+		button.add_theme_stylebox_override("normal", UI.box(UI.CARD, Color.TRANSPARENT, 18, 8, 0))
+		button.add_theme_stylebox_override("hover", UI.box(Color("#285568"), UI.TEAL, 18, 8))
 		button.pressed.connect(_add.bind(substance.id))
 		cards.add_child(button)
 		var line := HBoxContainer.new()
@@ -206,7 +191,7 @@ func _ready() -> void:
 		line.add_theme_constant_override("separation", 6)
 		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		button.add_child(line)
-		UI.badge(line, substance.display_formula, 50)
+		UI.badge(line, substance.display_formula, 40)
 		var content := UI.column(line, 0)
 		content.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		content.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -317,6 +302,7 @@ func _process(delta: float) -> void:
 
 func _update_experiment() -> void:
 	var running: bool = experiment.is_running()
+	next_button.disabled = running
 	var busy: bool = running or not inventory.outlets.is_empty()
 	var can_heat: bool = experiment.can_heat_water(inventory.sample) and not busy
 	temperature_label.visible = experiment.instrument_id == "beaker"
@@ -379,7 +365,6 @@ func _investigate() -> void:
 
 func refresh() -> void:
 	_refresh_choices()
-	var total := 0
 	var contents := PackedStringArray()
 	var has_stock := false
 	for id in rows:
@@ -392,35 +377,26 @@ func refresh() -> void:
 		row.button.disabled = experiment.is_running() or stock == 0
 		var count: int = inventory.sample.get(id, 0)
 		var output: int = inventory.outlets.get(id, 0)
-		total += stock + count + output
 		if count > 0:
 			contents.append("%s × %d" % [row.data.display_formula, count])
 		if id in outlet_buttons:
 			outlet_buttons[id].visible = output > 0
 			outlet_buttons[id].text = "Odobrať %s × %d" % [row.data.display_formula, output]
 	empty_label.visible = not has_stock
-	summary.text = "Celková zásoba: " + _portions(total)
 	sample_label.text = "Vzorka: " + (", ".join(contents) if not contents.is_empty() else "prázdna")
 	return_button.disabled = experiment.is_running() or (contents.is_empty() and inventory.outlets.is_empty())
 	research_button.disabled = not research.researched.has(research.sample_id(inventory.sample))
-	next_button.disabled = experiment.is_running()
 	var progress: Vector2i = research.stage_progress()
 	progress_bar.max_value = progress.y
 	progress_bar.value = progress.x
 	var stage: String = research.stage_id()
 	progress_label.text = ("Etapa 1 · Odomkni C" if stage == "water" else "Etapa 2 · Uhlík") + " · %d/%d" % [progress.x, progress.y]
-	goals_label.text = "Etapa dokončená. " if stage == "carbon" and progress.x == progress.y else ""
-	goals_label.text += research.assembly_goal()
 	var next_experiments := PackedStringArray()
 	for id in research.catalog.progression[stage].required:
 		if not research.completed_experiments.has(id):
 			next_experiments.append(experiment.catalog.experiments[id].name)
-	if not next_experiments.is_empty():
-		goals_label.text += "\nZostáva: " + " · ".join(next_experiments)
+	goals_label.text = "Etapa dokončená." if next_experiments.is_empty() else "Zostáva: " + " · ".join(next_experiments)
 	_update_experiment()
-
-func _portions(count: int) -> String:
-	return "%d %s" % [count, "porcia" if count == 1 else ("porcie" if count >= 2 and count <= 4 else "porcií")]
 
 func close_dialogs() -> void:
 	help_dialog.hide()

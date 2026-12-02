@@ -75,35 +75,27 @@ func _ready() -> void:
 	map_page.mouse_filter = Control.MOUSE_FILTER_STOP
 	map_page.gui_input.connect(func(event: InputEvent): collection_map.handle_map_input(event))
 	screen.add_child(map_page)
-	var map_nav := VBoxContainer.new()
-	map_nav.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	map_nav.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	map_page.add_child(map_nav)
-	var map_tabs := UI.nav(map_nav, "Hracia plocha", true)
-	map_tabs["Menu"].focus_mode = Control.FOCUS_NONE
-	map_tabs["Menu"].pressed.connect(_open_menu)
-	var ability_panel := UI.panel(map_page, UI.PANEL, 14, 17)
-	ability_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ability_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	ability_panel.offset_left = -320
-	ability_panel.offset_right = -16
-	ability_panel.offset_top = 94
-	var ability_column := UI.column(ability_panel, 6)
-	ability_column.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	health_status = UI.column(ability_column, 6)
+	var map_actions := UI.game_actions(map_page)
+	map_actions.row.position = Vector2(16, 16)
+	for button in [map_actions.menu, map_actions.help, map_actions.collection]:
+		button.focus_mode = Control.FOCUS_NONE
+	map_actions.menu.pressed.connect(_open_menu)
+	map_actions.collection.pressed.connect(_open_collection)
+	var map_status := UI.column(map_page, 4)
+	map_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	map_status.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	map_status.offset_left = -316
+	map_status.offset_right = -20
+	map_status.offset_top = 16
+	health_status = UI.column(map_status, 0)
 	health_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var health_row := UI.row(health_status, 6)
 	health_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var health_title := UI.label(health_row, "ŽIVOTY", 13, UI.MUTED, true)
-	health_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	health_row.alignment = BoxContainer.ALIGNMENT_END
 	for index in CollectionMap.MAX_LIVES:
 		health_hearts.append(UI.label(health_row, "♥", 21, Color("f47c89")))
-	UI.divider(health_status)
-	var cargo_row := UI.row(ability_column, 8)
-	cargo_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var bag_title := UI.label(cargo_row, "VRECKO", 13, UI.MUTED, true)
-	bag_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cargo_label = UI.label(cargo_row, "", 15, UI.TEXT, true)
+	cargo_label = add_label(map_status, "", 15, UI.TEXT)
+	cargo_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	var ability_hud := UI.column(map_page, 3)
 	ability_hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ability_hud.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
@@ -118,7 +110,7 @@ func _ready() -> void:
 	ability_label = UI.label(ability_hud, "", 13, UI.MINT, true)
 	ability_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	finish_button = Button.new()
-	finish_button.text = "K skladaniu"
+	finish_button.text = "K skladaniu  →"
 	finish_button.focus_mode = Control.FOCUS_NONE
 	map_page.add_child(finish_button)
 	finish_button.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
@@ -141,7 +133,7 @@ func _ready() -> void:
 	laboratory.experiment_completed.connect(_complete_experiment)
 	laboratory.menu_requested.connect(_open_menu)
 	laboratory.hide()
-	_build_map_controls(map_tabs["Pomoc"])
+	_build_map_controls(map_actions.help)
 	_build_collection_over()
 	_start_collection_map()
 	robot_dialog = RobotDialog.new()
@@ -169,6 +161,8 @@ func _ready() -> void:
 	tutorial.laboratory_requested.connect(_open_tutorial_laboratory)
 	tutorial.completed.connect(_finish_tutorial)
 	tutorial_layer.add_child(tutorial)
+	laboratory.discovery.visibility_changed.connect(_sync_collection_controls)
+	map_help.visibility_changed.connect(_sync_collection_controls)
 	var menu_layer := CanvasLayer.new()
 	menu_layer.layer = 30
 	add_child(menu_layer)
@@ -222,7 +216,7 @@ func _robot_module_changed() -> void:
 	_save_progress()
 
 func _sync_collection_controls() -> void:
-	collection_map.controls_blocked = robot_dialog.visible or tutorial.is_blocking()
+	collection_map.controls_blocked = robot_dialog.visible or tutorial.is_blocking() or laboratory.discovery.visible or map_help.visible
 	collection_map.following_mouse = false
 
 func _tutorial_blocking_changed(blocked: bool) -> void:
@@ -272,7 +266,7 @@ func _show_map_help() -> void:
 	var hazard := "Kométa môže vrecko roztrhnúť. Atómy, ktoré uniknú cez trhlinu, môžeš znova nazbierať."
 	if not tutorial_active:
 		hazard += " Pri zásahu robota odoberie srdce. Zelený kríž obnoví srdce a modré vrecko opraví poškodené vrecko. Čierne gule postupne pribúdajú a zrýchľujú."
-	var goal := "Nazbieraj tri atómy O. Potom klikni na K skladaniu." if tutorial_active else "Naraz unesieš %d atómov. Tlačidlo K skladaniu otvorí pracovnú plochu. Pred dokončením sa môžeš vrátiť k zberu." % collection_map.capacity
+	var goal := "Nazbieraj tri atómy O. Potom klikni na K skladaniu." if tutorial_active else "Naraz unesieš %d atómov. Keď máš potrebné atómy, klikni na K skladaniu." % collection_map.capacity
 	map_help.open("Zber atómov", "\n\n".join([movement, hazard, goal]))
 
 func _request_new_game() -> void:
@@ -310,7 +304,7 @@ func _reset_game() -> void:
 	assembly_atoms.clear()
 	tutorial_active = true
 	tutorial.stop()
-	_new_collection()
+	_start_new_collection()
 
 func _build_preview(target: Control) -> void:
 	if preview_background == null:
@@ -329,9 +323,7 @@ func _build_preview(target: Control) -> void:
 	else:
 		preview_page.board.graph.configure_elements(research.available_elements)
 		preview_page.configure_goals(research)
-	preview_page.return_requested.connect(_return_to_map)
 	preview_page.completed.connect(_assembly_completed)
-	preview_page.new_collection_requested.connect(_new_collection)
 	preview_page.collection_requested.connect(_open_collection)
 	preview_page.menu_requested.connect(_open_menu)
 	preview_page.discovery_requested.connect(_open_discovery)
@@ -343,11 +335,9 @@ func _record_unstable_discovery(id: String) -> void:
 		_save_progress()
 
 func _open_collection() -> void:
-	laboratory.discovery.origin_tab = "Skladanie"
 	laboratory.discovery.show_collection()
 
 func _open_discovery(id: String) -> void:
-	laboratory.discovery.origin_tab = "Hracia plocha" if map_page.visible else ("Skladanie" if preview_page.visible else "Laboratórium")
 	if research.researched.has(id):
 		laboratory.discovery.show_substance(id)
 	elif id in research.available_elements:
@@ -376,13 +366,12 @@ func _discover_products(products: Dictionary, checkpoint := true) -> void:
 		_save_progress()
 
 func _assembly_completed(result: Dictionary) -> void:
-	if reward_claimed or not preview_page.board.graph.finalized:
+	if reward_claimed or not preview_page.visible or not preview_page.board.graph.finalized:
 		return
 	reward_claimed = true
 	if tutorial_active:
 		tutorial.finish_assembly(result.products.get(TutorialContent.OXYGEN_ID, 0))
 		return
-	laboratory.discovery.origin_tab = "Laboratórium"
 	inventory.credit(result.products)
 	_discover_products(result.products)
 	last_assembly_result = result.duplicate(true)
@@ -399,6 +388,7 @@ func _open_tutorial_laboratory(oxygen_portions: int) -> void:
 	tutorial_laboratory.oxygen_portions = oxygen_portions
 	tutorial_laboratory.theme = UI.theme()
 	tutorial_laboratory.menu_requested.connect(_open_menu)
+	tutorial_laboratory.collection_requested.connect(_open_collection)
 	screen.add_child(tutorial_laboratory)
 	tutorial_laboratory.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	tutorial.start_laboratory(tutorial_laboratory)
@@ -408,11 +398,13 @@ func _finish_tutorial() -> void:
 	save_service.entry_stage = "collection"
 	assembly_atoms.clear()
 	tutorial.stop()
-	_new_collection()
+	_start_new_collection()
 
 func _new_collection() -> void:
-	if not preview_page.board.graph.finalized and collection_map.lives > 0:
-		return
+	if (laboratory.visible and not laboratory.experiment.is_running()) or (map_page.visible and collection_over.visible):
+		_start_new_collection()
+
+func _start_new_collection() -> void:
 	if is_instance_valid(tutorial_laboratory):
 		screen.remove_child(tutorial_laboratory)
 		tutorial_laboratory.queue_free()
@@ -487,7 +479,7 @@ func _update_cargo(atoms: Array[Dictionary], capacity: int) -> void:
 	var parts := PackedStringArray()
 	for symbol in collection_map.available_elements:
 		parts.append("%s %d" % [symbol, counts.get(symbol, 0)])
-	cargo_label.text = "%s  |  %d / %d" % ["  ".join(parts), atoms.size(), capacity]
+	cargo_label.text = "Vrecko   %s  ·  %d / %d" % ["  ".join(parts), atoms.size(), capacity]
 	if tutorial_active:
 		finish_button.disabled = atoms.size() < capacity
 		if tutorial:
@@ -505,13 +497,6 @@ func _show_handoff(atoms: Array[Dictionary]) -> void:
 		tutorial.start_assembly(preview_page)
 	else:
 		save_service.entry_stage = ""
-
-func _return_to_map() -> void:
-	preview_page.hide()
-	preview_background.hide()
-	map_page.show()
-	assembly_atoms.clear()
-	collection_map.resume_collection()
 
 func add_label(parent: Node, text: String, size: int, color := Color("edf3fc")) -> Label:
 	var label := Label.new()

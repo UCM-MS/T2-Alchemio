@@ -15,6 +15,11 @@ func run_checks() -> void:
 	await process_frame
 	await process_frame
 	check(arena.cargo.is_empty(), "Empty initial cargo")
+	var book_button: Button = main.map_page.find_child("CollectionButton", true, false)
+	book_button.pressed.emit()
+	check(main.laboratory.discovery.visible and arena.controls_blocked, "The book opens the collection without leaving the map")
+	main.laboratory.discovery.get_ok_button().pressed.emit()
+	check(not main.laboratory.discovery.visible and not arena.controls_blocked and main.map_page.visible, "Closing the collection resumes the same map")
 	check(main.finish_button.disabled, "Cannot finish empty collection")
 	arena.finish_collection()
 	check(arena.active and main.assembly_atoms.is_empty(), "Empty handoff rejected")
@@ -128,12 +133,15 @@ func run_checks() -> void:
 	check(main.assembly_atoms.size() == 12, "Repeated handoff does not duplicate atoms")
 	check(not arena.collect_atom(12), "Cannot collect during preview")
 	await screenshot("res://artifacts/a1-handoff.png")
-	main._return_to_map()
-	check(arena.active and arena.cargo.size() == 12 and arena.free_atoms.size() == 36, "Return preserves map and cargo")
-	main.finish_button.pressed.emit()
-	check(main.assembly_atoms.size() == 12 and main.preview_page.board.graph.atoms.size() == 12, "Second visit does not duplicate assembly atoms")
-	main._return_to_map()
-	check_survival(main, arena)
+	main.preview_page.finalize_assembly()
+	main.laboratory.next_button.pressed.emit()
+	var fresh_arena: Node2D = main.collection_map
+	check(fresh_arena != arena and fresh_arena.active and fresh_arena.cargo.is_empty(), "The laboratory starts a fresh collection")
+	fresh_arena.set_physics_process(false)
+	for id in range(12):
+		fresh_arena.collect_atom(id)
+	check_bag_impact(fresh_arena)
+	check_survival(main, fresh_arena)
 	if failures.is_empty():
 		print("A1 PASS: input, gas drift, suction, bag collisions, tears, escape, capacity, handoff, pickups, health, speed")
 	else:

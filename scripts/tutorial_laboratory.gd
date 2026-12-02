@@ -1,6 +1,7 @@
 extends MarginContainer
 
 signal menu_requested
+signal collection_requested
 signal sample_changed
 signal burner_changed(enabled: bool)
 signal reaction_started
@@ -30,44 +31,38 @@ var output_button: Button
 
 func _ready() -> void:
 	inventory.stock = {Content.OXYGEN_ID: oxygen_portions, Content.MAGNESIUM_ID: 2, Content.MAGNESIUM_OXIDE_ID: 0}
-	var layout := UI.column(self, 0)
-	var nav := UI.nav(layout, "Laboratórium", true)
-	nav["Menu"].pressed.connect(menu_requested.emit)
+	var page := UI.page(self)
+	var actions := UI.game_actions(page)
+	actions.menu.pressed.connect(menu_requested.emit)
+	actions.collection.pressed.connect(collection_requested.emit)
 	var help := HelpDialog.new()
 	add_child(help)
-	nav["Pomoc"].pressed.connect(func():
+	actions.help.pressed.connect(func():
 		help.open("Cvičenie v laboratóriu", "Presuň O₂ zo zásoby do zóny Atmosféra a dve porcie Mg z police na stojan. Každé presunutie pridá jednu porciu.\n\nZapni horák tlačidlom Nahriať a sleduj modelový ohrev. Keď je vzorka pripravená a dostatočne zahriata, Mg zažiari. Hotové MgO odober pomocou tlačidla pri výstupe.")
 	)
 
-	var page := UI.page(layout)
-	UI.heading(page, "CVIČENIE V LABORATÓRIU", "Spaľovanie horčíka")
-	var workspace := UI.row(page, 12)
+	var workspace := UI.row(page, 26)
 	workspace.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var materials := UI.column(workspace, 12)
+	var materials := UI.column(workspace, 22)
 	materials.custom_minimum_size.x = 225
-	var stock := UI.column(UI.panel(materials), 10)
-	UI.label(stock, "ZÁSOBA LÁTOK", 13, UI.MUTED, true)
+	var stock := UI.column(materials, 8)
+	UI.label(stock, "Zásoba látok", 16, UI.TEXT, true)
 	oxygen_card = _reagent(stock, Content.OXYGEN_ID, "O₂", "Kyslík")
 	product_label = UI.label(stock, "", 15, UI.MINT)
-	var shelf := UI.column(UI.panel(materials), 10)
-	UI.label(shelf, "CVIČNÁ POLICA", 13, UI.MUTED, true)
+	var shelf := UI.column(materials, 8)
+	UI.label(shelf, "Cvičná polica", 16, UI.TEXT, true)
 	magnesium_card = _reagent(shelf, Content.MAGNESIUM_ID, "Mg", "Horčík")
 
-	var canvas := UI.panel(workspace, UI.CANVAS, 12, 16)
-	canvas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var center := UI.column(canvas, 4)
-	UI.label(center, "POKUSNÁ PLOCHA", 13, UI.MUTED, true)
 	apparatus = Apparatus.new()
 	apparatus.inventory = inventory
 	apparatus.experiment = experiment
 	apparatus.custom_minimum_size = Vector2(370, 210)
-	apparatus.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	apparatus.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	apparatus.portion_dropped.connect(_add)
-	center.add_child(apparatus)
+	workspace.add_child(apparatus)
 
-	var controls := UI.column(UI.panel(workspace), 10)
+	var controls := UI.column(workspace, 10)
 	controls.custom_minimum_size.x = 232
-	UI.label(controls, "NASTAVENIE POKUSU", 13, UI.MUTED, true)
 	UI.label(controls, Experiment.EQUATION, 20, UI.MINT, true)
 	UI.label(controls, "Modelová teplota", 14, UI.MUTED)
 	heat_bar = ProgressBar.new()

@@ -25,16 +25,6 @@ func stage_progress() -> Vector2i:
 			count += 1
 	return Vector2i(count, required.size())
 
-func assembly_goal() -> String:
-	var targets: Array = catalog.progression[stage_id()].assembly_targets
-	var names := PackedStringArray()
-	for id in targets:
-		for substance in catalog.substances:
-			if substance.id == id:
-				names.append(substance.display_formula)
-				break
-	return "Cieľ skladania: " + ", ".join(names)
-
 func complete_experiment(id: String) -> bool:
 	if completed_experiments.has(id) or not catalog.experiments.has(id):
 		return false

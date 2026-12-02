@@ -10,7 +10,6 @@ const MUTED := Color("#9aaeb8")
 const MINT := Color("#92f0d6")
 const ACCENT := Color("#36b999")
 const ACTIVE := Color("#20473f")
-const NAV := Color("#111f2c")
 const TEAL := Color("#52d8c6")
 const RARE := Color("#d3b6ff")
 const RARE_PANEL := Color("#332547")
@@ -65,12 +64,45 @@ static func button(parent: Control, value: String) -> Button:
 	parent.add_child(node)
 	return node
 
-static func menu_button(parent: Control) -> Button:
-	var node := button(parent, "Menu")
-	node.name = "MenuButton"
-	node.tooltip_text = "Otvoriť menu (Esc)"
-	node.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	return node
+static func game_actions(parent: Control) -> Dictionary:
+	var actions := row(parent, 8)
+	actions.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	actions.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	var menu := button(actions, "Menu")
+	menu.name = "MenuButton"
+	menu.tooltip_text = "Otvoriť menu (Esc)"
+	menu.custom_minimum_size = Vector2(76, 44)
+	var help := button(actions, "?")
+	help.name = "HelpButton"
+	help.tooltip_text = "Pomoc"
+	help.add_theme_font_size_override("font_size", 20)
+	var collection := button(actions, "")
+	collection.name = "CollectionButton"
+	collection.tooltip_text = "Kolekcia"
+	collection.draw.connect(func(): _draw_book(collection))
+	for control in [menu, help, collection]:
+		control.custom_minimum_size.y = 44
+		var radius := 22
+		control.add_theme_stylebox_override("normal", box(PANEL, Color.TRANSPARENT, radius, 6, 0))
+		control.add_theme_stylebox_override("hover", box(CARD, EDGE, radius, 6))
+		control.add_theme_stylebox_override("pressed", box(ACTIVE, ACCENT, radius, 6))
+		control.add_theme_stylebox_override("focus", box(Color.TRANSPARENT, MINT, radius, 0, 2))
+	help.custom_minimum_size.x = 44
+	collection.custom_minimum_size.x = 44
+	return {"row": actions, "menu": menu, "help": help, "collection": collection}
+
+static func _draw_book(control: Button) -> void:
+	var center := control.size / 2.0
+	var outline := PackedVector2Array([
+		Vector2(0, -6), Vector2(-4, -8), Vector2(-11, -8), Vector2(-11, 6),
+		Vector2(-5, 6), Vector2(0, 8), Vector2(5, 6), Vector2(11, 6),
+		Vector2(11, -8), Vector2(4, -8), Vector2(0, -6),
+	])
+	for index in outline.size():
+		outline[index] += center
+	var color := MUTED if control.disabled else TEXT
+	control.draw_polyline(outline, color, 1.8, true)
+	control.draw_line(center + Vector2(0, -6), center + Vector2(0, 8), color, 1.8, true)
 
 static func primary(node: Button) -> void:
 	node.add_theme_stylebox_override("normal", box(Color("#1c6267"), TEAL, 13, 9, 2))
@@ -113,20 +145,6 @@ static func popup_confirmation(dialog: ConfirmationDialog) -> void:
 	dialog.popup_centered()
 	dialog.get_cancel_button().grab_focus()
 
-static func stock_card_style() -> StyleBoxFlat:
-	var style := box(Color("#214354"), Color("#3d6575"), 15, 11, 2)
-	style.shadow_color = Color(0.01, 0.04, 0.07, 0.78)
-	style.shadow_size = 3
-	style.shadow_offset = Vector2(0, 3)
-	return style
-
-static func divider(parent: Control) -> void:
-	var rule := ColorRect.new()
-	rule.color = EDGE
-	rule.custom_minimum_size.y = 1
-	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	parent.add_child(rule)
-
 static func column(parent: Control, gap: int) -> VBoxContainer:
 	var node := VBoxContainer.new()
 	node.add_theme_constant_override("separation", gap)
@@ -149,49 +167,11 @@ static func page(parent: Control) -> VBoxContainer:
 	var margin := MarginContainer.new()
 	for side in ["left", "right"]:
 		margin.add_theme_constant_override("margin_" + side, 16)
-	margin.add_theme_constant_override("margin_top", 24)
+	margin.add_theme_constant_override("margin_top", 16)
 	margin.add_theme_constant_override("margin_bottom", 26)
 	margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	parent.add_child(margin)
 	return column(margin, 18)
-
-static func nav(parent: Control, active: String, show_menu := false) -> Dictionary:
-	var bar := panel(parent, NAV, 12, 0)
-	bar.custom_minimum_size.y = 70
-	var style := box(NAV, EDGE, 0, 12, 0)
-	style.border_width_bottom = 2
-	bar.add_theme_stylebox_override("panel", style)
-	var strip := row(bar, 16)
-	var brand := label(strip, "ALCHEMIO", 24, TEXT, true)
-	var tabs := {}
-	if show_menu:
-		var actions := row(strip, 8)
-		tabs["Menu"] = menu_button(actions)
-		tabs["Pomoc"] = button(actions, "Pomoc")
-		tabs["Pomoc"].size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		var space := Control.new()
-		space.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		space.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		strip.add_child(space)
-	else:
-		brand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	for title in ["Hracia plocha", "Skladanie", "Laboratórium", "Kolekcia"]:
-		var tab := button(strip, title.to_upper())
-		tab.add_theme_font_size_override("font_size", 15)
-		tab.custom_minimum_size.y = 44
-		tab.flat = true
-		tab.disabled = true
-		if title == active:
-			tab.flat = false
-			tab.add_theme_stylebox_override("disabled", box(Color("#205b60"), TEAL, 15, 9, 2))
-			tab.add_theme_color_override("font_disabled_color", TEXT)
-		tabs[title] = tab
-	return tabs
-
-static func heading(parent: Control, kicker: String, title: String) -> Label:
-	var stack := column(parent, 2)
-	label(stack, kicker, 14, TEAL)
-	return label(stack, title, 36, TEXT, true)
 
 static func scroll_column(parent: Control) -> VBoxContainer:
 	var scroll := ScrollContainer.new()

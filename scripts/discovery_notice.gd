@@ -12,10 +12,10 @@ var timer: Timer
 func _ready() -> void:
 	# Assembly pages are recreated after every collection and may be later siblings.
 	z_index = 100
-	set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	offset_left = -420
-	offset_right = -28
-	offset_top = 82
+	set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	offset_left = -196
+	offset_right = 196
+	offset_top = 16
 	add_theme_stylebox_override("panel", UI.box(Color("#163b3e"), UI.TEAL, 17, 12, 2))
 	var row := UI.row(self, 12)
 	var content := UI.column(row, 5)

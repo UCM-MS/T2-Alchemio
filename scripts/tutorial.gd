@@ -201,11 +201,11 @@ func _check_inventory() -> void:
 		_show_objective("Do inventára vlož O₂ a nechaj tretí atóm voľný.")
 		return
 	if surplus_explained:
-		_show_objective("Nechaj tretie O na ploche a klikni na Dokončiť skladanie.")
+		_show_objective("Nechaj tretie O na ploche a klikni na Do laboratória.")
 		return
 	surplus_explained = true
-	_show_prompt("Čo s tretím kyslíkom?", "Tretie O na pokus nepotrebuješ. Nechaj ho na ploche. Tlačidlo Dokončiť skladanie ho odstráni.", func():
-		_show_objective("Nechaj tretie O na ploche a klikni na Dokončiť skladanie.")
+	_show_prompt("Čo s tretím kyslíkom?", "Tretie O na pokus nepotrebuješ. Keď prejdeš do laboratória, atóm zostávajúci na ploche sa odstráni.", func():
+		_show_objective("Nechaj tretie O na ploche a klikni na Do laboratória.")
 	)
 
 func finish_assembly(oxygen_portions: int) -> void:

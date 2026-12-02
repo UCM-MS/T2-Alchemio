@@ -22,6 +22,7 @@ const FORMULA_HOLD := 1.5
 const SHARDS_HOLD := 1.0
 const SHATTER_FADE := 0.75
 var graph = Graph.new()
+var surface_style := UI.box(UI.CANVAS, Color.TRANSPARENT, 18, 0, 0)
 var positions: Dictionary = {}
 var inventory_target: PanelContainer
 var drag_preview: Control
@@ -415,6 +416,7 @@ func cancel_interaction() -> void:
 	queue_redraw()
 
 func _draw() -> void:
+	draw_style_box(surface_style, Rect2(Vector2.ZERO, size))
 	for x in range(13, int(size.x), 26):
 		for y in range(13, int(size.y), 26):
 			draw_circle(Vector2(x, y), 0.8, Color(0.43, 0.66, 0.72, 0.11))

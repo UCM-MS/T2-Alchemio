@@ -7,9 +7,7 @@ const POLYOXIDE_CARD := "polyoxide_collection"
 var research: RefCounted
 var current_id := ""
 var pending: Array[String] = []
-var origin_tab := "Laboratórium"
 var catalog := Catalog.load_data()
-var tabs: Dictionary
 var detail: VBoxContainer
 var entries: VBoxContainer
 var counter: Label
@@ -28,31 +26,22 @@ func _ready() -> void:
 	var layout := VBoxContainer.new()
 	layout.add_theme_constant_override("separation", 0)
 	add_child(layout)
-	tabs = UI.nav(layout, "Kolekcia")
-	for key in ["Hracia plocha", "Skladanie", "Laboratórium"]:
-		tabs[key].pressed.connect(hide)
 	var page := UI.page(layout)
-	var columns := UI.row(page, 20)
+	var columns := UI.row(page, 26)
 	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var left := UI.column(columns, 38)
-	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	left.size_flags_stretch_ratio = 1.85
-	UI.heading(left, "ZÁPISNÍK OBJAVOV", "Objavené látky")
-	var card := UI.panel(left, UI.CANVAS, 18)
-	card.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var inner := UI.panel(card, UI.CANVAS, 20, 16)
 	var detail_scroll := ScrollContainer.new()
 	detail_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	inner.add_child(detail_scroll)
+	detail_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	detail_scroll.size_flags_stretch_ratio = 1.85
+	columns.add_child(detail_scroll)
 	detail = UI.column(detail_scroll, 12)
 	detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	detail.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	detail.alignment = BoxContainer.ALIGNMENT_CENTER
-	var right := UI.panel(columns)
-	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var library := UI.column(right, 12)
+	var library := UI.column(columns, 12)
+	library.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var bar := UI.row(library, 6)
-	UI.label(bar, "KOLEKCIA", 13, UI.MUTED, true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UI.label(bar, "Kolekcia", 16, UI.TEXT, true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	counter = UI.label(bar, "", 13, UI.MUTED)
 	search = LineEdit.new()
 	search.placeholder_text = "Hľadať v kolekcii"
@@ -68,8 +57,6 @@ func _fit_window() -> void:
 		size = Vector2i(get_parent().get_viewport().get_visible_rect().size)
 
 func _open() -> void:
-	for key in ["Hracia plocha", "Skladanie", "Laboratórium"]:
-		tabs[key].disabled = key != origin_tab
 	if not visible:
 		popup(Rect2i(Vector2i.ZERO, Vector2i(get_parent().get_viewport().get_visible_rect().size)))
 	_fit_window()
@@ -197,8 +184,8 @@ func _display(item: Dictionary, is_element: bool, first := false) -> void:
 	var info := UI.column(line, 10)
 	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	info.alignment = BoxContainer.ALIGNMENT_CENTER
-	var category := "NOVÝ OBJAV" if first else "ZÁZNAM V KOLEKCII"
-	UI.label(info, "SKRYTÝ OBJAV" if rare else category, 13, UI.RARE if rare else UI.ACCENT, true)
+	if rare or first:
+		UI.label(info, "SKRYTÝ OBJAV" if rare else "NOVÝ OBJAV", 13, UI.RARE if rare else UI.ACCENT, true)
 	var name_label := UI.label(info, item.name, 28, UI.TEXT, true)
 	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var metadata: String

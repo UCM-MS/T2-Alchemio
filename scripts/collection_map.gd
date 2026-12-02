@@ -575,12 +575,6 @@ func finish_collection() -> void:
 	following_mouse = false
 	collection_finished.emit(cargo.duplicate(true))
 
-func resume_collection() -> void:
-	if lives == 0:
-		return
-	active = true
-	cargo_changed.emit(cargo.duplicate(true), capacity)
-
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, arena_size), UI.BG)
 	for x in range(20, int(arena_size.x), 48):
