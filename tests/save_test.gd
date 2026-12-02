@@ -75,7 +75,8 @@ func run_checks() -> void:
 	var checkpoint: Dictionary = service.load_progress().data
 	check(checkpoint.inventory.water == 3 and checkpoint.inventory.hydrogen == 0 and checkpoint.inventory.oxygen == 0, "Reaction saves uncollected products and consumed reagents")
 	check(checkpoint.completed_experiments == {"hydrogen_combustion": true}, "Reaction is saved together with its products")
-	main.laboratory.new_collection_requested.emit()
+	main.laboratory.garage_button.pressed.emit()
+	main.garage.next_button.pressed.emit()
 	for id in [0,1]:
 		main.collection_map.collect_atom(id)
 	main.finish_button.pressed.emit()
@@ -151,7 +152,8 @@ func check_legacy_saves() -> void:
 			check(not main.inventory.stock.has("nitrogen") and not main.research.researched.has("ammonia"), "Remove retired substances from old saves")
 			for id in ["water", "oxygen", "methane"]:
 				check(main.inventory.stock[id] == inventory.get(id, 0), "Preserve legacy stock for " + id)
-			main.laboratory.new_collection_requested.emit()
+			main.laboratory.garage_button.pressed.emit()
+			main.garage.next_button.pressed.emit()
 			check(main.collection_map.free_atoms.size() == (72 if "C" in expected_elements else 48), "Migrated collection map matches progression")
 			main.queue_free()
 			await process_frame

@@ -25,21 +25,27 @@ func run() -> void:
 		names[ability.get("name")] = true
 
 	game.inventory.credit({"oxygen": 1, "water": 1, "H": 1})
-	var garage: Button = game.laboratory.find_child("GarageButton", true, false)
-	garage.pressed.emit()
-	var dialog = game.robot_dialog
-	check(dialog.visible and dialog.cards.get_child_count() == Abilities.MODULES.size(), "Laboratory opens a garage with every ability")
-	var drag := {"garage": dialog, "id": "H"}
-	check(arena.controls_blocked and not dialog._can_drop_module(Vector2.ZERO, drag), "Robot dialog pauses collection and rejects an atom")
+	game._open_menu()
+	for button in game.pause_menu.find_children("*", "Button", true, false):
+		if button.text == "Robot":
+			button.pressed.emit()
+			break
+	var garage = game.garage
+	check(garage.visible and garage.cards.get_child_count() == Abilities.MODULES.size() and not garage.next_button.visible, "The pause shortcut opens the garage without a way to skip the current run")
+	var drag := {"garage": garage, "id": "H"}
+	check(arena.controls_blocked and not garage._can_drop_module(Vector2.ZERO, drag), "The garage pauses collection and rejects an atom")
 	drag.id = "hydrogen"
-	check(not dialog._can_drop_module(Vector2.ZERO, drag) and dialog.cards.get_node("hydrogen").disabled, "An undiscovered molecule remains locked")
+	var hook_card: Button = garage.cards.get_node("hydrogen")
+	check(not garage._can_drop_module(Vector2.ZERO, drag) and garage.tiles.hydrogen.icon.locked, "An undiscovered molecule displays a lock")
+	check(garage._drag_ability(Vector2.ZERO, "hydrogen", hook_card) == null, "A locked card cannot start a drag")
 	check(not game.inventory.equip_robot_module("oxygen", game.research.researched), "Stock alone does not unlock an ability")
 	game.research.discover("hydrogen")
 	game.research.discover("oxygen")
 	game.research.discover("water")
-	dialog._refresh()
-	check(dialog._can_drop_module(Vector2.ZERO, drag) and not dialog.cards.get_node("hydrogen").disabled, "A discovered molecule is available without stock")
-	dialog._drop_module(Vector2.ZERO, drag)
+	garage._refresh()
+	check(garage._can_drop_module(Vector2.ZERO, drag) and not garage.tiles.hydrogen.icon.locked, "A discovered molecule is available without stock")
+	await process_frame
+	await drag_to_slot(hook_card, garage.slot)
 	check(game.inventory.robot_module == "hydrogen" and game.inventory.stock.hydrogen == 0, "Equipping the unlocked ability consumes no stock")
 	var save: Dictionary = game.save_service.snapshot(game.inventory, game.research)
 	var restored: Dictionary = game.save_service.validate(JSON.parse_string(JSON.stringify(save)))
@@ -53,8 +59,8 @@ func run() -> void:
 	restored = game.save_service.validate(save)
 	check(restored.get("robot_module") == "" and restored.inventory.hydrogen_peroxide == 1, "An old double-hook module returns its peroxide to stock")
 	check(not game.inventory.equip_robot_module("hydrogen_peroxide", game.research.researched), "Double hook can't be equipped")
-	dialog.hide()
-	check(not arena.controls_blocked, "Closing Robot returns player controls")
+	garage.back_button.pressed.emit()
+	check(not arena.controls_blocked and game.map_page.visible, "Closing the garage restores the same collection")
 
 	arena.collector.aim_at(arena.collector.position + Vector2.RIGHT * 100.0)
 	var atom = arena.free_atoms[0]
@@ -207,6 +213,21 @@ func run() -> void:
 	arena._refresh_ability_effects()
 	check(far_atom.needs_suction_approach and not arena.collector.hook_casting, "A maximum-range pull finishes within the cooldown")
 
+	arena.finish_collection()
+	game.preview_page.finalize_assembly()
+	game.laboratory._add("oxygen")
+	game.laboratory.garage_button.pressed.emit()
+	check(garage.visible and garage.next_button.visible and not game.laboratory.visible, "The laboratory leads to the garage without resetting the lab")
+	await process_frame
+	await drag_to_slot(garage.cards.get_node("oxygen"), garage.slot)
+	check(garage.slot_icon.module_id == "oxygen", "The one slot shows the installed module")
+	garage.back_button.pressed.emit()
+	check(game.laboratory.visible and game.inventory.sample == {"oxygen": 1}, "Returning from the garage restores the same sample")
+	game.laboratory.garage_button.pressed.emit()
+	garage.next_button.pressed.emit()
+	check(game.map_page.visible and not garage.visible and game.collection_map != arena, "New collection from the garage opens a fresh map")
+	check(game.collection_map.robot_module == "oxygen" and game.inventory.stock.oxygen == 1, "The run receives the equipped module and the laboratory returns the sample to stock")
+
 	for failure in failures:
 		push_error(failure)
 	if failures.is_empty():
@@ -214,6 +235,27 @@ func run() -> void:
 	game.queue_free()
 	await process_frame
 	quit(0 if failures.is_empty() else 1)
+
+func drag_to_slot(card: Control, slot: Control) -> void:
+	var origin := card.get_global_transform_with_canvas() * (card.size / 2.0)
+	var target := slot.get_global_transform_with_canvas() * (slot.size / 2.0)
+	var start := InputEventMouseButton.new()
+	start.position = origin
+	start.button_index = MOUSE_BUTTON_LEFT
+	start.pressed = true
+	root.push_input(start, true)
+	for point in [origin + Vector2.UP * 16.0, target]:
+		var move := InputEventMouseMotion.new()
+		move.position = point
+		move.relative = point - origin
+		move.button_mask = MOUSE_BUTTON_MASK_LEFT
+		root.push_input(move, true)
+		await process_frame
+	var finish := InputEventMouseButton.new()
+	finish.position = target
+	finish.button_index = MOUSE_BUTTON_LEFT
+	root.push_input(finish, true)
+	await process_frame
 
 func check(condition: bool, message: String) -> void:
 	if not condition:

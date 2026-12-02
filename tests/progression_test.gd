@@ -59,7 +59,8 @@ func run_checks() -> void:
 	check(unlocks == ["C"] and main.research.stage_progress() == Vector2i(0, 3), "Core reactions open second stage")
 	check(main.collection_map.free_atoms.size() == 42, "Current collection map is unchanged")
 	check(main.discovery_notice.pending.filter(func(item): return item.id == "C").size() == 1, "One carbon notice")
-	lab.new_collection_requested.emit()
+	lab.garage_button.pressed.emit()
+	main.garage.next_button.pressed.emit()
 	await process_frame
 	main.collection_map.set_physics_process(false)
 	check(main.collection_map.free_atoms.size() == 72, "Next map includes carbon and only three elements")

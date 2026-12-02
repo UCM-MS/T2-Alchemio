@@ -20,6 +20,7 @@ const BLINK_DURATION := 0.42
 const BLINK_TINT := Color("78d9ee")
 
 var heading := 0.0
+var drawing_scale := 1.0
 var suction_enabled := true
 var suction_multiplier := 1.0
 class SuctionTrail:
@@ -176,36 +177,44 @@ func _chassis_color(base: Color, ghost: float, opacity: float) -> Color:
 	tinted.a = base.a * opacity
 	return tinted
 
+# Size the geometry before drawing so antialiasing stays sharp in the garage.
+func _draw_body_circle(center: Vector2, radius: float, color: Color) -> void:
+	draw_circle(center * drawing_scale, radius * drawing_scale, color, true, -1.0, true)
+
+func _draw_body_line(from: Vector2, to: Vector2, color: Color, width: float) -> void:
+	draw_line(from * drawing_scale, to * drawing_scale, color, width * drawing_scale, true)
+
 func _draw_chassis(center: Vector2, angle: float, scale_amount: float, ghost: float, opacity: float) -> void:
 	draw_set_transform(center, angle, Vector2.ONE * scale_amount)
-	draw_circle(Vector2(1, 3).rotated(-angle), RADIUS + 2.0, Color(0.02, 0.04, 0.08, 0.65 * opacity), true, -1.0, true)
+	_draw_body_circle(Vector2(1, 3).rotated(-angle), RADIUS + 2.0, Color(0.02, 0.04, 0.08, 0.65 * opacity))
 	# Low circular chassis, side brush and raised navigation sensor.
 	for side in [-1.0, 1.0]:
 		var hub := Vector2(9.0, side * 20.0)
 		for step in 3:
 			var bristle := Vector2.from_angle(side * PI / 2.0 + (step - 1) * 0.65)
-			draw_line(hub, hub + bristle * 7.0, _chassis_color(Color("8f9da0"), ghost, opacity), 1.5, true)
-		draw_circle(hub, 3.0, _chassis_color(Color("46596a"), ghost, opacity), true, -1.0, true)
-	draw_circle(Vector2.ZERO, RADIUS, _chassis_color(Color("172835"), ghost, opacity), true, -1.0, true)
-	draw_circle(Vector2(-1, -1), RADIUS - 3.0, _chassis_color(Color("cfdfdf"), ghost, opacity), true, -1.0, true)
-	draw_arc(Vector2(-1, -1), RADIUS - 4.0, PI * 0.65, PI * 1.43, 32, _chassis_color(Color("f3faf2"), ghost, opacity), 1.5, true)
-	draw_circle(Vector2(-7, -2), 8.0, _chassis_color(Color("586d76"), ghost, opacity), true, -1.0, true)
-	draw_circle(Vector2(-7, -3), 6.1, _chassis_color(Color("223a46"), ghost, opacity), true, -1.0, true)
-	draw_circle(Vector2(-9, -5), 2.0, _chassis_color(Color("a0c9c6"), ghost, opacity), true, -1.0, true)
-	draw_line(Vector2(4, -6), Vector2(4, 6), _chassis_color(Color("738c94"), ghost, opacity), 1.0, true)
-	var sensor := Color("7df4d7") if suction_enabled else Color("849299")
-	draw_circle(Vector2(3.5, 0), 2.4, _chassis_color(sensor, ghost, opacity), true, -1.0, true)
+			_draw_body_line(hub, hub + bristle * 7.0, _chassis_color(Color("8f9da0"), ghost, opacity), 1.5)
+		_draw_body_circle(hub, 3.0, _chassis_color(Color("46596a"), ghost, opacity))
+	_draw_body_circle(Vector2.ZERO, RADIUS, _chassis_color(Color("172835"), ghost, opacity))
+	_draw_body_circle(Vector2(-1, -1), RADIUS - 3.0, _chassis_color(Color("cfdfdf"), ghost, opacity))
+	draw_arc(
+		Vector2(-1, -1) * drawing_scale, (RADIUS - 4.0) * drawing_scale, PI * 0.65, PI * 1.43,
+		ceili(32 * drawing_scale), _chassis_color(Color("f3faf2"), ghost, opacity), 1.5 * drawing_scale, true
+	)
+	_draw_body_circle(Vector2(-7, -2), 8.0, _chassis_color(Color("586d76"), ghost, opacity))
+	_draw_body_circle(Vector2(-7, -3), 6.1, _chassis_color(Color("223a46"), ghost, opacity))
+	_draw_body_circle(Vector2(-9, -5), 2.0, _chassis_color(Color("a0c9c6"), ghost, opacity))
+	_draw_body_line(Vector2(4, -6), Vector2(4, 6), _chassis_color(Color("738c94"), ghost, opacity), 1.0)
 
 	# The amber grille alone shows the direction of the invisible suction zone.
 	var grille := Rect2(INTAKE_OFFSET - 6.0, -INTAKE_HALF_WIDTH, 8.0, INTAKE_HALF_WIDTH * 2.0)
-	draw_rect(grille, _chassis_color(Color("162432"), ghost, opacity))
+	draw_rect(Rect2(grille.position * drawing_scale, grille.size * drawing_scale), _chassis_color(Color("162432"), ghost, opacity))
 	var light := Color("ff9d45") if suction_enabled else Color("b28764")
 	light = _chassis_color(light, ghost, opacity)
 	for y in range(-8, 9, 4):
-		draw_line(Vector2(16.0, y), Vector2(20.0, y), light, 1.5, true)
-	draw_line(Vector2(21.0, -9.0), Vector2(21.0, 9.0), light, 2.0, true)
+		_draw_body_line(Vector2(16.0, y), Vector2(20.0, y), light, 1.5)
+	_draw_body_line(Vector2(21.0, -9.0), Vector2(21.0, 9.0), light, 2.0)
 	if ghost > 0.0:
-		draw_arc(Vector2.ZERO, RADIUS + 1.0, 0.0, TAU, 48, Color(BLINK_TINT, ghost * opacity), 1.5, true)
+		draw_arc(Vector2.ZERO, (RADIUS + 1.0) * drawing_scale, 0.0, TAU, 48, Color(BLINK_TINT, ghost * opacity), 1.5 * drawing_scale, true)
 	draw_set_transform(Vector2.ZERO)
 
 func _draw_suction_particles() -> void:
@@ -233,15 +242,15 @@ func _draw_hook() -> void:
 			var curve := sin(PI * progress)
 			var bow := sin(TAU * progress) * stretch * 8.0
 			var separation := strand * (2.5 + curve * 14.0 * stretch)
-			points.append(mount.lerp(hand, progress) + normal * (bow + separation))
+			points.append((mount.lerp(hand, progress) + normal * (bow + separation)) * drawing_scale)
 		strands.append(points)
-		draw_polyline(points, HOOK_OUTLINE, 7.0, true)
+		draw_polyline(points, HOOK_OUTLINE, 7.0 * drawing_scale, true)
 	for index in strands.size():
-		draw_polyline(strands[index], HOOK_COLORS[index], 4.0, true)
-	draw_circle(mount, 6.0, HOOK_OUTLINE, true, -1.0, true)
-	draw_circle(mount, 3.7, HOOK_COLORS[0], true, -1.0, true)
+		draw_polyline(strands[index], HOOK_COLORS[index], 4.0 * drawing_scale, true)
+	_draw_body_circle(mount, 6.0, HOOK_OUTLINE)
+	_draw_body_circle(mount, 3.7, HOOK_COLORS[0])
 
-	draw_set_transform(hand, angle)
+	draw_set_transform(hand * drawing_scale, angle)
 	var fingers: Array[PackedVector2Array] = []
 	for side: float in [-1.0, 1.0]:
 		var spread := side * lerpf(5.5, 12.0, hook_openness)
@@ -249,14 +258,18 @@ func _draw_hook() -> void:
 	fingers.append(PackedVector2Array([Vector2(5.0, 0.0), Vector2(12.0, -1.0), Vector2(16.0 + hook_openness * 3.0, -1.0)]))
 	for finger in fingers:
 		_draw_hook_finger(finger, HOOK_OUTLINE, 7.5)
-	draw_circle(Vector2(1.0, 0.0), 8.0, HOOK_OUTLINE, true, -1.0, true)
+	var palm := Vector2(1.0, 0.0)
+	_draw_body_circle(palm, 8.0, HOOK_OUTLINE)
 	for finger in fingers:
 		_draw_hook_finger(finger, HOOK_COLORS[2], 5.0)
-	draw_circle(Vector2(1.0, 0.0), 6.3, HOOK_COLORS[0], true, -1.0, true)
-	draw_arc(Vector2(1.0, 0.0), 5.2, PI, TAU * 0.82, 10, HOOK_COLORS[1], 1.5, true)
+	_draw_body_circle(palm, 6.3, HOOK_COLORS[0])
+	draw_arc(palm * drawing_scale, 5.2 * drawing_scale, PI, TAU * 0.82, ceili(10 * drawing_scale), HOOK_COLORS[1], 1.5 * drawing_scale, true)
 	draw_set_transform(Vector2.ZERO)
 
 func _draw_hook_finger(points: PackedVector2Array, color: Color, width: float) -> void:
-	draw_polyline(points, color, width, true)
+	var scaled_points := PackedVector2Array()
 	for point in points:
-		draw_circle(point, width * 0.5, color, true, -1.0, true)
+		scaled_points.append(point * drawing_scale)
+	draw_polyline(scaled_points, color, width * drawing_scale, true)
+	for point in points:
+		_draw_body_circle(point, width * 0.5, color)

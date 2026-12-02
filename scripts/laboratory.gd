@@ -1,5 +1,4 @@
 extends MarginContainer
-signal new_collection_requested
 signal progress_changed
 signal menu_requested
 signal garage_requested
@@ -43,7 +42,7 @@ var cards_area: ScrollContainer
 var progress_label: Label
 var progress_bar: ProgressBar
 var goals_label: Label
-var next_button: Button
+var garage_button: Button
 
 func _ready() -> void:
 	var scroll := ScrollContainer.new()
@@ -59,10 +58,6 @@ func _ready() -> void:
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(spacer)
-	var garage := UI.button(header, "Garáž")
-	garage.name = "GarageButton"
-	garage.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	garage.pressed.connect(func(): garage_requested.emit())
 	var progress := UI.column(header, 4)
 	progress.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	progress_label = UI.label(progress, "", 14, UI.MUTED)
@@ -166,11 +161,12 @@ func _ready() -> void:
 		tool_buttons.add_child(button)
 		UI.primary(button)
 		action_buttons[id] = button
-	next_button = UI.button(page, "Nový zber  →")
-	next_button.size_flags_horizontal = Control.SIZE_SHRINK_END
-	next_button.custom_minimum_size = Vector2(170, 44)
-	next_button.pressed.connect(func(): new_collection_requested.emit())
-	UI.primary(next_button)
+	garage_button = UI.button(page, "Do garáže  →")
+	garage_button.name = "GarageButton"
+	garage_button.size_flags_horizontal = Control.SIZE_SHRINK_END
+	garage_button.custom_minimum_size = Vector2(170, 44)
+	garage_button.pressed.connect(garage_requested.emit)
+	UI.primary(garage_button)
 	experiment.process_changed.connect(_process_notice)
 	experiment.reaction_completed.connect(_reaction_completed)
 
@@ -302,7 +298,7 @@ func _process(delta: float) -> void:
 
 func _update_experiment() -> void:
 	var running: bool = experiment.is_running()
-	next_button.disabled = running
+	garage_button.disabled = running
 	var busy: bool = running or not inventory.outlets.is_empty()
 	var can_heat: bool = experiment.can_heat_water(inventory.sample) and not busy
 	temperature_label.visible = experiment.instrument_id == "beaker"

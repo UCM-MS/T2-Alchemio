@@ -42,7 +42,7 @@ Pri ďalšom zbere skús spojiť dva atómy O dvojitou väzbou: potiahni medzi n
 | Odstrániť väzbu | Klikni **ľavým tlačidlom** na čiaru medzi atómami a stlač **Delete** alebo **Odstrániť väzbu**. |
 | Zahodiť porciu v laboratóriu | Potiahni kartu zo zásoby na **Zahodiť 1 porciu**. |
 | Prečítať si o látke | Otvor **Kolekcia** a vyber objavenú látku. |
-| Začať ďalší zber | V laboratóriu zvoľ **Nový zber**. Obsah prístroja sa vráti do zásoby a otvorí sa nová mapa. |
+| Začať ďalší zber | V laboratóriu zvoľ **Do garáže**. Odomknutú schopnosť môžeš potiahnuť do jediného slotu robota. Tlačidlom **Nový zber** otvoríš novú mapu. Obsah prístroja sa vráti do zásoby. |
 | Pozastaviť hru a otvoriť nastavenia | Klikni na **Menu** alebo stlač **Esc**. V menu nájdeš aj **Robot**, **Nová hra** a návrat do hlavného menu. |
 | Zobraziť návod | V ktorejkoľvek fáze klikni na **? Pomoc**. |
 

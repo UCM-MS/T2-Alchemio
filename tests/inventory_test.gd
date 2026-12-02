@@ -75,7 +75,8 @@ func run_checks() -> void:
 		main.inventory.take_from_stock("H")
 		main.laboratory.refresh()
 		main.laboratory.rows.water.button.pressed.emit()
-		main.laboratory.new_collection_requested.emit()
+		main.laboratory.garage_button.pressed.emit()
+		main.garage.next_button.pressed.emit()
 		await process_frame
 		check(main.inventory.sample.is_empty() and main.inventory.stock.water == cycle + 1, "Leaving laboratory returns sample")
 		check(main.collection_map.active and main.collection_map.cargo.is_empty(), "New cycle starts empty and active")

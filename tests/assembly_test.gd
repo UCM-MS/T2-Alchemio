@@ -137,7 +137,7 @@ func run_checks() -> void:
 		check(board.graph.packed_items.is_empty() and board.graph.preview().products.has("water"), "Dragging a card back restores its bonds")
 	board.pack_atom(0)
 	board.pack_atom(4)
-	main.laboratory.new_collection_requested.emit()
+	main.garage.new_collection_requested.emit()
 	check(panel.visible and not main.map_page.visible and board.graph.atoms.size() == 2 and board.graph.packed_items.size() == 2, "Assembly preserves inventory and cannot start another collection")
 	await screenshot("res://artifacts/a2-assembly.png")
 	await click_control(panel.finish_button)
@@ -155,7 +155,8 @@ func run_checks() -> void:
 	panel.finalize_assembly()
 	check(main.last_assembly_result == saved, "Double finish cannot duplicate rewards")
 	await screenshot("res://artifacts/a2-result.png")
-	main.laboratory.next_button.pressed.emit()
+	main.laboratory.garage_button.pressed.emit()
+	main.garage.next_button.pressed.emit()
 	await process_frame
 	check(main.collection_map.cargo.is_empty() and main.collection_map.free_atoms.size() == 48, "Assembly alone does not unlock carbon")
 	check(main.preview_page.board.graph.atoms.is_empty(), "New batch has no old atoms")
@@ -179,7 +180,8 @@ func run_checks() -> void:
 	quit(0 if failures.is_empty() else 1)
 
 func check_instability(main: Control) -> void:
-	main._new_collection()
+	main.laboratory.garage_button.pressed.emit()
+	main.garage.next_button.pressed.emit()
 	main.collection_map.set_physics_process(false)
 	for id in [0, 1, 3, 5, 2, 7, 9, 11]:
 		main.collection_map.collect_atom(id)

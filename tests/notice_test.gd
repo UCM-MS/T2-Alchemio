@@ -18,7 +18,8 @@ func run_checks() -> void:
 	main.preview_page.board.pack_atom(0)
 	main.preview_page.finalize_assembly()
 	main.discovery_notice.clear()
-	main._new_collection()
+	main.laboratory.garage_button.pressed.emit()
+	main.garage.next_button.pressed.emit()
 	await process_frame
 	main.collection_map.set_physics_process(false)
 	for id in [0,2]:

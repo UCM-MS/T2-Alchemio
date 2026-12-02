@@ -8,7 +8,7 @@ const LabScene = preload("res://scenes/laboratory.tscn")
 const SaveService = preload("res://scripts/save_service.gd")
 const HelpDialog = preload("res://scripts/help_dialog.gd")
 const DiscoveryNotice = preload("res://scripts/discovery_notice.gd")
-const RobotDialog = preload("res://scripts/robot_dialog.gd")
+const GarageScene = preload("res://scenes/robot_garage.tscn")
 const PauseMenu = preload("res://scripts/pause_menu.gd")
 const Abilities = preload("res://scripts/robot_abilities.gd")
 const Tutorial = preload("res://scripts/tutorial.gd")
@@ -36,7 +36,8 @@ var preview_page: VBoxContainer
 var last_assembly_result: Dictionary = {}
 var screen: Control
 var preview_background: ColorRect
-var robot_dialog: AcceptDialog
+var garage: Control
+var garage_origin: Control
 var pause_menu: Control
 const AbilityIcon = preload("res://scripts/ability_icon.gd")
 var ability_label: Label
@@ -125,10 +126,9 @@ func _ready() -> void:
 	laboratory.theme = UI.theme()
 	screen.add_child(laboratory)
 	laboratory.setup(inventory, research)
-	laboratory.garage_requested.connect(_show_robot)
+	laboratory.garage_requested.connect(_open_garage)
 	# One collection window shared by assembly, notifications and the laboratory.
 	laboratory.discovery.reparent(screen)
-	laboratory.new_collection_requested.connect(_new_collection)
 	laboratory.progress_changed.connect(_save_progress)
 	laboratory.experiment_completed.connect(_complete_experiment)
 	laboratory.menu_requested.connect(_open_menu)
@@ -136,11 +136,6 @@ func _ready() -> void:
 	_build_map_controls(map_actions.help)
 	_build_collection_over()
 	_start_collection_map()
-	robot_dialog = RobotDialog.new()
-	robot_dialog.theme = UI.theme()
-	screen.add_child(robot_dialog)
-	robot_dialog.module_changed.connect(_robot_module_changed)
-	robot_dialog.visibility_changed.connect(_sync_collection_controls)
 	var notice_layer := CanvasLayer.new()
 	notice_layer.layer = 20
 	add_child(notice_layer)
@@ -163,13 +158,22 @@ func _ready() -> void:
 	tutorial_layer.add_child(tutorial)
 	laboratory.discovery.visibility_changed.connect(_sync_collection_controls)
 	map_help.visibility_changed.connect(_sync_collection_controls)
+	var garage_layer := CanvasLayer.new()
+	garage_layer.layer = 27
+	add_child(garage_layer)
+	garage = GarageScene.instantiate()
+	garage.hide()
+	garage_layer.add_child(garage)
+	garage.module_changed.connect(_robot_module_changed)
+	garage.return_requested.connect(_close_garage)
+	garage.new_collection_requested.connect(_new_collection)
 	var menu_layer := CanvasLayer.new()
 	menu_layer.layer = 30
 	add_child(menu_layer)
 	pause_menu = PauseMenu.new()
 	pause_menu.persistence_enabled = persistence_enabled
 	pause_menu.opening.connect(_prepare_menu)
-	pause_menu.robot_requested.connect(_show_robot)
+	pause_menu.robot_requested.connect(_open_garage)
 	pause_menu.new_game_requested.connect(_request_new_game)
 	pause_menu.main_menu_requested.connect(_show_main_menu)
 	menu_layer.add_child(pause_menu)
@@ -207,8 +211,34 @@ func _process(_delta: float) -> void:
 	ability_icon.update_display(inventory.robot_module, 0.0 if ability.is_empty() else remaining, collection_map.ability_cooldown_total)
 	ability_label.text = "Prázdny slot" if ability.is_empty() else "%s  ·  Medzerník" % ability.name
 
-func _show_robot() -> void:
-	robot_dialog.show_for(inventory, research)
+func _open_garage() -> void:
+	if garage.visible:
+		return
+	for page in [laboratory, preview_page, tutorial_laboratory, map_page]:
+		if is_instance_valid(page) and page.visible:
+			garage_origin = page
+			break
+	if garage_origin == null:
+		return
+	var from_lab := garage_origin == laboratory
+	var back_text := "← Laboratórium" if from_lab or garage_origin == tutorial_laboratory else "← Späť do hry"
+	garage_origin.hide()
+	pause_menu.set_process_input(false)
+	discovery_notice.timer.paused = true
+	garage.show_for(inventory, research, back_text, from_lab and not laboratory.experiment.is_running())
+	_sync_collection_controls()
+
+func _close_garage() -> void:
+	if not garage.visible:
+		return
+	if get_viewport().gui_is_dragging():
+		get_viewport().gui_cancel_drag()
+	garage.hide()
+	garage_origin.show()
+	garage_origin = null
+	pause_menu.set_process_input(true)
+	discovery_notice.timer.paused = laboratory.discovery.visible
+	_sync_collection_controls()
 
 func _robot_module_changed() -> void:
 	collection_map.robot_module = inventory.robot_module
@@ -216,7 +246,7 @@ func _robot_module_changed() -> void:
 	_save_progress()
 
 func _sync_collection_controls() -> void:
-	collection_map.controls_blocked = robot_dialog.visible or tutorial.is_blocking() or laboratory.discovery.visible or map_help.visible
+	collection_map.controls_blocked = garage.visible or tutorial.is_blocking() or laboratory.discovery.visible or map_help.visible
 	collection_map.following_mouse = false
 
 func _tutorial_blocking_changed(blocked: bool) -> void:
@@ -401,7 +431,10 @@ func _finish_tutorial() -> void:
 	_start_new_collection()
 
 func _new_collection() -> void:
-	if (laboratory.visible and not laboratory.experiment.is_running()) or (map_page.visible and collection_over.visible):
+	if garage.visible and garage_origin == laboratory and not laboratory.experiment.is_running():
+		_close_garage()
+		_start_new_collection()
+	elif map_page.visible and collection_over.visible:
 		_start_new_collection()
 
 func _start_new_collection() -> void:

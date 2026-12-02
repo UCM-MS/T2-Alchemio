@@ -134,9 +134,10 @@ func run_checks() -> void:
 	check(not arena.collect_atom(12), "Cannot collect during preview")
 	await screenshot("res://artifacts/a1-handoff.png")
 	main.preview_page.finalize_assembly()
-	main.laboratory.next_button.pressed.emit()
+	main.laboratory.garage_button.pressed.emit()
+	main.garage.next_button.pressed.emit()
 	var fresh_arena: Node2D = main.collection_map
-	check(fresh_arena != arena and fresh_arena.active and fresh_arena.cargo.is_empty(), "The laboratory starts a fresh collection")
+	check(fresh_arena != arena and fresh_arena.active and fresh_arena.cargo.is_empty(), "The garage starts a fresh collection")
 	fresh_arena.set_physics_process(false)
 	for id in range(12):
 		fresh_arena.collect_atom(id)

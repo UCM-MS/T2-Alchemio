@@ -67,7 +67,8 @@ func run_checks() -> void:
 	lab.experiment.step(2, main.inventory.sample, main.inventory.outlets)
 	check(main.inventory.outlets == {"hydrogen": 2, "oxygen": 1}, "Electrolysis uses separate outlets")
 	check(main.discovery_notice.visible and "C" in main.research.available_elements, "Two reactions unlock carbon")
-	lab.new_collection_requested.emit()
+	lab.garage_button.pressed.emit()
+	main.garage.next_button.pressed.emit()
 	await get_tree().process_frame
 	main.collection_map.set_physics_process(false)
 	check(main.collection_map.free_atoms.size() == 72, "Next map has carbon")
