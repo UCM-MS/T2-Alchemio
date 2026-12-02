@@ -44,6 +44,12 @@ func run_checks() -> void:
 	wrong.set_bond(10, 11, 1)
 	wrong.set_bond(11, 12, 1)
 	check(wrong.preview().products.is_empty(), "H-H-O is not recognized")
+	var draft = make_graph(["O", "O"])
+	draft.set_bond(10, 11, 1)
+	check(draft.invalid_bonds().is_empty() and not draft.pack_atom(10), "An unrecognized model stays off the inventory even without an overloaded atom")
+	check(draft.packed_items.is_empty() and draft.atoms.size() == 2 and draft.order_between(10, 11) == 1, "An unsuccessful transfer preserves the model")
+	draft.set_bond(10, 11, 2)
+	check(draft.pack_atom(10) and draft.finalize().products == {"oxygen": 1}, "A repaired model transfers normally")
 	for symbols in [["H", "O", "H"], ["O", "H", "H"], ["H", "H", "O"]]:
 		var permutation = make_graph(symbols)
 		var oxygen_id: int = symbols.find("O") + 10
@@ -117,9 +123,15 @@ func run_checks() -> void:
 	await drag_board(board, board.positions[0], board.positions[0] + Vector2(0, 32))
 	check(board.positions[2] == partial_start[2] + Vector2(0, 32), "Unrecognized connected atoms move together")
 	partial_start = board.positions.duplicate()
+	var draft_bonds: Dictionary = board.graph.bonds.duplicate(true)
+	check(not panel.revision_dialog.visible, "Building and moving an unrecognized model on the board does not open the dialog")
 	await drag_board(board, board.positions[0], to_tray)
-	check(board.positions == partial_start and board.graph.packed_items.is_empty() and board.graph.order_between(0, 1) == 2, "Invalid drop restores positions and preserves bonds")
-	check(board.drag_preview == null, "Invalid drop clears cursor preview")
+	check(board.graph.packed_items.is_empty() and panel.stock.get_child_count() == 0, "An unsuccessful transfer leaves the inventory empty")
+	check(board.positions == partial_start and board.graph.bonds == draft_bonds and board.drag_preview == null, "The model returns to its original position with its bonds")
+	check(panel.revision_dialog.visible and panel.revision_dialog.dialog_text.contains("Skús s ňou ešte experimentovať."), "Trying to store an unrecognized model opens the revision dialog")
+	panel.revision_dialog.get_ok_button().pressed.emit()
+	await process_frame
+	check(not panel.revision_dialog.visible and not panel.finish_button.disabled, "Closing the dialog allows editing or the usual confirmation")
 	board.connect_atoms(0, 1, 1)
 	board.positions = {0: Vector2(110, 125), 1: Vector2(200, 185), 2: Vector2(290, 125), 3: Vector2(400, 130), 4: Vector2(340, 236), 5: Vector2(505, 130)}
 	await hold_drag(board, board.positions[0], to_tray, MOUSE_BUTTON_LEFT)
@@ -129,6 +141,7 @@ func run_checks() -> void:
 	check(board.graph.packed_items.is_empty(), "Hovering does not transfer the molecule")
 	await release_drag(board, to_tray, MOUSE_BUTTON_LEFT)
 	check(board.drag_preview == null, "Releasing clears the cursor preview")
+	check(not panel.revision_dialog.visible, "Storing a recognized molecule does not open the revision dialog")
 	check(board.graph.packed_items.has(0) and board.graph.atoms.size() == 3, "Dragging a molecule packs every member")
 	if board.graph.packed_items.has(0):
 		var card: Control = panel.stock.get_child(0)

@@ -1,5 +1,6 @@
 extends Control
 signal inventory_changed
+signal unrecognized_pack_attempted
 signal changed
 signal feedback(message: String)
 signal bond_selection_changed(has_selection: bool)
@@ -337,9 +338,11 @@ func pack_atom(id: int) -> bool:
 		feedback.emit("Inventár použiješ po zostavení O₂.")
 		return false
 	if not graph.pack_atom(id):
-		if graph.atoms.has(id):
-			var message := "Do inventára vlož O₂. Voľný atóm nechaj na ploche." if graph.tutorial_mode else "Zostavu nemožno vložiť do inventára. Skontroluj zapojenie kovalentných väzieb."
-			feedback.emit(message)
+		if graph.atoms.has(id) and not graph.finalized:
+			if graph.tutorial_mode:
+				feedback.emit("Do inventára vlož O₂. Voľný atóm nechaj na ploche.")
+			elif unstable_group.is_empty():
+				unrecognized_pack_attempted.emit()
 		return false
 	cancel_interaction()
 	_refresh()

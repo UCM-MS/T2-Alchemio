@@ -1,13 +1,18 @@
 extends Control
 
 const UI = preload("res://scripts/workspace_ui.gd")
-const HOOK_ART = preload("res://assets/hook_ability.png")
+const ART_PATHS := {
+	"hydrogen": "res://assets/hook_ability.png",
+	"oxygen": "res://UI_Concepts/Blink_Ability.png",
+	"methane": "res://UI_Concepts/Dash_Ability.png",
+}
 const COLORS := {
 	"hydrogen": Color("c188ff"), "carbon_monoxide": Color("d699fa"),
 	"oxygen": Color("58d8ff"), "ethanol": Color("7af1c6"), "water": Color("79aaff"),
 	"carbon_dioxide": Color("ffbe70"), "methane": Color("ffc477"),
 	"methanol": Color("68edd2"), "formic_acid": Color("f49de9"), "acetic_acid": Color("ff968d"),
 }
+static var art_cache := {}
 var module_id := ""
 var locked := false
 var seconds := 0.0
@@ -28,6 +33,22 @@ func update_display(id: String, remaining := 0.0, duration := 1.0, is_locked := 
 	locked = is_locked
 	queue_redraw()
 
+static func _module_art(id: String) -> Texture2D:
+	var path: String = ART_PATHS.get(id, "")
+	if path.is_empty():
+		return null
+	if not art_cache.has(id):
+		var texture: Texture2D
+		if FileAccess.file_exists(path):
+			# Source checkouts can run before the editor imports new artwork.
+			var source := Image.new()
+			if source.load_png_from_buffer(FileAccess.get_file_as_bytes(path)) == OK:
+				texture = ImageTexture.create_from_image(source)
+		elif ResourceLoader.exists(path, "Texture2D"):
+			texture = ResourceLoader.load(path, "Texture2D") as Texture2D
+		art_cache[id] = texture
+	return art_cache[id]
+
 func _draw() -> void:
 	var center := size * 0.5
 	var radius := minf(size.x, size.y) * 0.5 - 2.0
@@ -35,14 +56,15 @@ func _draw() -> void:
 		return
 	var accent: Color = COLORS.get(module_id, UI.EDGE)
 	draw_circle(center, radius, accent.darkened(0.82), true, -1.0, true)
-	if module_id == "hydrogen":
+	var art := _module_art(module_id)
+	if art:
 		var vertices := PackedVector2Array()
 		var uv := PackedVector2Array()
 		for i in 64:
 			var point := Vector2.from_angle(TAU * i / 64.0)
 			vertices.append(center + point * (radius - 1.0))
 			uv.append(Vector2.ONE * 0.5 + point * 0.48)
-		draw_polygon(vertices, PackedColorArray([Color.WHITE]), uv, HOOK_ART)
+		draw_polygon(vertices, PackedColorArray([Color.WHITE]), uv, art)
 	else:
 		draw_set_transform(center, 0.0, Vector2.ONE * radius / 32.0)
 		_draw_symbol(accent)

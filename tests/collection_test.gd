@@ -73,11 +73,26 @@ func run_checks() -> void:
 	Input.action_release("move_right")
 	Input.action_release("move_down")
 	check(is_equal_approx(arena.collector.position.distance_to(initial), 25.5), "No diagonal speed boost")
-	arena.collector.move_in_arena(Vector2(-1, -1), 100, arena.WORLD_SIZE)
-	var margin := Vector2.ONE * float(arena.collector.WORLD_MARGIN)
-	check(arena.collector.position == margin, "Top and left bounds leave room for the bag")
-	arena.collector.move_in_arena(Vector2(1, 1), 100, arena.WORLD_SIZE)
-	check(arena.collector.position == arena.WORLD_SIZE - margin, "Bottom and right bounds leave room for the bag")
+	var margin := Vector2.ONE * float(arena.collector.EDGE_MARGIN)
+	var bag_margin := Vector2.ONE * float(arena.collector.bag.RADIUS)
+	for direction in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+		arena.collector.move_in_arena(direction, 100)
+		var corner: Vector2 = arena.collector.position
+		var expected := Vector2(margin.x if direction.x < 0 else arena.WORLD_SIZE.x - margin.x, margin.y if direction.y < 0 else arena.WORLD_SIZE.y - margin.y)
+		check(corner.is_equal_approx(expected), "The chassis reaches the corner without reserving room for the bag")
+		for angle in 16:
+			arena.collector.aim_at(corner + Vector2.from_angle(angle * TAU / 16.0) * 100.0)
+			var bag_center: Vector2 = arena.collector.bag.global_position
+			check(bag_center.is_equal_approx(bag_center.clamp(bag_margin, arena.WORLD_SIZE - bag_margin)), "The bag stays inside while aiming at a corner")
+			check(is_equal_approx(bag_center.distance_to(corner), arena.collector.BAG_OFFSET.length()), "The bag keeps its tether length at the corner")
+	arena.collector.position = Vector2(arena.WORLD_SIZE.x - margin.x - 45.0, arena.WORLD_SIZE.y / 2.0)
+	arena.camera.force_update_scroll()
+	await process_frame
+	var edge := Vector2(root.get_visible_rect().end.x - 1.0, root.get_visible_rect().get_center().y)
+	map_click(edge, true)
+	arena._physics_process(0.25)
+	map_click(edge, false)
+	check(is_equal_approx(arena.collector.position.x, arena.WORLD_SIZE.x - margin.x), "Holding the mouse at the screen edge reaches the wall")
 	# The intake follows the cursor even while the player stands still.
 	arena.collector.position = Vector2(315, 295)
 	arena.camera.force_update_scroll()
@@ -107,7 +122,7 @@ func run_checks() -> void:
 	check(not arena.collect_atom(12) and arena.free_atoms.has(12), "Full collector leaves extra atom on map")
 	check(not arena.collector.suction_enabled, "Full collector stops pulling atoms")
 	check_bag_impact(arena)
-	arena.collector.move_in_arena(Vector2(-1, -1), 100, arena.WORLD_SIZE)
+	arena.collector.move_in_arena(Vector2(-1, -1), 100)
 	check(bag.global_position.x >= bag.RADIUS and bag.global_position.y >= bag.RADIUS, "Bag stays within the map when the player reaches an edge")
 	arena.collector.position = arena.WORLD_SIZE / 2
 	await process_frame

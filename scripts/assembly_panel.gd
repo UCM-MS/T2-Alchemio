@@ -32,6 +32,7 @@ var stock_hint: Label
 var stock_names := {}
 var finish_button: Button
 var confirmation: ConfirmationDialog
+var revision_dialog: AcceptDialog
 var delete_button: Button
 var result: Dictionary = {}
 var goal_instruction: Label
@@ -100,6 +101,7 @@ func _ready() -> void:
 	board = BoardScene.instantiate()
 	board.inventory_target = stock_panel
 	board.inventory_changed.connect(_refresh_stock)
+	board.unrecognized_pack_attempted.connect(_show_revision_dialog)
 	board.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	board.changed.connect(_update_status)
 	board.feedback.connect(_show_notice)
@@ -125,6 +127,13 @@ func _ready() -> void:
 	confirmation.cancel_button_text = "Ešte upraviť"
 	confirmation.confirmed.connect(finalize_assembly)
 	add_child(confirmation)
+	revision_dialog = AcceptDialog.new()
+	revision_dialog.title = "Nerozpoznaná molekula"
+	revision_dialog.dialog_text = "V tomto modeli takáto molekula za bežných podmienok neexistuje.\n\nSkús s ňou ešte experimentovať."
+	revision_dialog.dialog_autowrap = true
+	revision_dialog.ok_button_text = "Rozumiem"
+	UI.style_menu_dialog(revision_dialog)
+	add_child(revision_dialog)
 	instability_dialog = AcceptDialog.new()
 	instability_dialog.exclusive = true
 	instability_dialog.ok_button_text = "Pokračovať"
@@ -142,6 +151,9 @@ func _ready() -> void:
 		discovery_requested.emit(unstable_discovery_id)
 	)
 	add_child(instability_dialog)
+
+func _show_revision_dialog() -> void:
+	revision_dialog.popup_centered(Vector2i(460, 155))
 
 func _show_instability_result(id: String) -> void:
 	for substance in research.catalog.substances:

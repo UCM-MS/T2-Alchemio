@@ -76,8 +76,9 @@ func _ready() -> void:
 	capacity = TutorialContent.OXYGEN_ATOMS if tutorial_mode else int(data["collection"]["capacity"])
 	collector = Collector.new()
 	collector.name = "Collector"
-	add_child(collector)
+	collector.arena_size = arena_size
 	collector.position = arena_size / 2
+	add_child(collector)
 	collector.z_index = 1
 	ball_spawn_in = randf_range(4.0, 6.0)
 	get_window().focus_exited.connect(func(): following_mouse = false)
@@ -201,9 +202,10 @@ func activate_ability() -> bool:
 			collector.suction_multiplier = ability.suction
 		"blink":
 			var origin := collector.position
+			var previous_bag_offset := collector.bag.position
 			collector.position += forward * float(ability.reach)
-			collector.move_in_arena(Vector2.ZERO, 0.0, arena_size)
-			collector.start_blink(origin)
+			collector.move_in_arena(Vector2.ZERO, 0.0)
+			collector.start_blink(origin, previous_bag_offset)
 			shield_left = ability.get("shield", 0.0)
 			collector.shielded = shield_left > 0.0
 	_refresh_ability_effects()
@@ -350,7 +352,7 @@ func _physics_process(delta: float) -> void:
 		var offset: Vector2 = target - collector.position
 		direction = (offset / (Collector.SPEED * delta * speed_multiplier)).limit_length()
 	var previous_position := collector.position
-	collector.move_in_arena(direction, delta * speed_multiplier, arena_size)
+	collector.move_in_arena(direction, delta * speed_multiplier)
 	collector.aim_at(get_global_mouse_position())
 	if delta > 0.0:
 		collector.advance_blink(delta)

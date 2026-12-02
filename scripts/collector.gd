@@ -11,7 +11,8 @@ const SUCTION_PARTICLE_SPEED := 360.0
 const SUCTION_PARTICLE_INTERVAL := 0.075
 const MAX_SUCTION_PARTICLES := 14
 const BAG_OFFSET := Vector2(-77.0, 0.0)
-const WORLD_MARGIN := 133.0
+const EDGE_MARGIN := RADIUS + 8.0
+const BAG_EDGE_MARGIN := Bag.RADIUS + 5.0
 const HOOK_MOUNT := Vector2(7.0, 20.0)
 const HOOK_REST := Vector2(15.0, 29.0)
 const HOOK_OUTLINE := Color("3b2453")
@@ -20,6 +21,7 @@ const BLINK_DURATION := 0.42
 const BLINK_TINT := Color("78d9ee")
 
 var heading := 0.0
+var arena_size := Vector2.ZERO
 var drawing_scale := 1.0
 var suction_enabled := true
 var suction_multiplier := 1.0
@@ -39,6 +41,7 @@ var shielded := false
 var bag: Bag
 var blink_origin := Vector2.ZERO
 var blink_heading := 0.0
+var blink_bag_offset := BAG_OFFSET
 var blink_elapsed := BLINK_DURATION
 
 func _ready() -> void:
@@ -51,8 +54,7 @@ func aim_at(point: Vector2) -> void:
 	var offset := point - position
 	if not offset.is_zero_approx():
 		heading = offset.angle()
-		bag.position = BAG_OFFSET.rotated(heading)
-		bag.rotation = heading
+		_position_bag()
 		queue_redraw()
 
 func intake_position() -> Vector2:
@@ -114,17 +116,57 @@ func reaches_intake(point: Vector2, radius: float) -> bool:
 		and offset.distance_squared_to(forward * INTAKE_OFFSET) <= (INTAKE_HALF_WIDTH + radius) ** 2
 	)
 
-func move_in_arena(direction: Vector2, delta: float, world_size: Vector2) -> void:
+func move_in_arena(direction: Vector2, delta: float) -> void:
 	position += direction.limit_length() * SPEED * delta
-	# Leave room for the rear bag at every aiming angle.
-	var padding := Vector2.ONE * WORLD_MARGIN
-	position = position.clamp(padding, world_size - padding)
+	var padding := Vector2.ONE * EDGE_MARGIN
+	position = position.clamp(padding, arena_size - padding)
+	_position_bag()
 
-func start_blink(origin: Vector2) -> void:
+func _position_bag() -> void:
+	var offset := BAG_OFFSET.rotated(heading)
+	if not arena_size.is_zero_approx():
+		var padding := Vector2.ONE * BAG_EDGE_MARGIN
+		offset = _fit_bag_offset(offset, padding, arena_size - padding)
+	bag.position = offset
+	bag.rotation = (-offset).angle()
+
+func _fit_bag_offset(preferred: Vector2, minimum: Vector2, maximum: Vector2) -> Vector2:
+	var desired := position + preferred
+	var clamped := desired.clamp(minimum, maximum)
+	if desired == clamped:
+		return preferred
+	# Find the closest legal attachment angle where the tether circle meets a wall.
+	var best := clamped - position
+	var best_distance := INF
+	for axis in [Vector2.AXIS_X, Vector2.AXIS_Y]:
+		var other_axis: int = 1 - axis
+		for boundary in [minimum[axis], maximum[axis]]:
+			var wall_offset: float = boundary - position[axis]
+			var other_squared := BAG_OFFSET.length_squared() - wall_offset * wall_offset
+			if other_squared < 0.0:
+				continue
+			for side in [-1.0, 1.0]:
+				var candidate := Vector2.ZERO
+				candidate[axis] = wall_offset
+				candidate[other_axis] = side * sqrt(other_squared)
+				var coordinate: float = position[other_axis] + candidate[other_axis]
+				if coordinate < minimum[other_axis] or coordinate > maximum[other_axis]:
+					continue
+				var distance := candidate.distance_squared_to(preferred)
+				if is_equal_approx(distance, best_distance):
+					if candidate.distance_squared_to(bag.position) < best.distance_squared_to(bag.position):
+						best = candidate
+				elif distance < best_distance:
+					best = candidate
+					best_distance = distance
+	return best
+
+func start_blink(origin: Vector2, previous_bag_offset: Vector2) -> void:
 	if origin.is_equal_approx(position):
 		return
 	blink_origin = origin
 	blink_heading = heading
+	blink_bag_offset = previous_bag_offset
 	blink_elapsed = 0.0
 	bag.modulate.a = 0.22
 	queue_redraw()
@@ -165,7 +207,7 @@ func _draw_blink() -> void:
 	var departure_scale := lerpf(1.0, 0.16, exchange)
 	var departure_alpha := 1.0 - smoothstep(0.44, 1.0, fraction)
 	var departure_ghost := smoothstep(0.08, 0.66, fraction)
-	var bag_origin := origin + BAG_OFFSET.rotated(blink_heading) * departure_scale
+	var bag_origin := origin + blink_bag_offset * departure_scale
 	draw_circle(bag_origin, Bag.RADIUS * departure_scale, Color(BLINK_TINT, departure_alpha * 0.12), true, -1, true)
 	draw_arc(bag_origin, Bag.RADIUS * departure_scale, 0.0, TAU, 48, Color(BLINK_TINT, departure_alpha * 0.48), 1.7, true)
 	_draw_chassis(origin, blink_heading, departure_scale, departure_ghost, departure_alpha)
