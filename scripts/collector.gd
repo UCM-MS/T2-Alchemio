@@ -5,6 +5,7 @@ const RADIUS := 22.0
 const SPEED := 255.0
 const INTAKE_OFFSET := 19.0
 const INTAKE_HALF_WIDTH := 11.0
+const SIDE_BRUSH_HUB := Vector2(9.0, 20.0)
 const SUCTION_RANGE := 168.0
 const SUCTION_HALF_ANGLE := PI / 4.0
 const SUCTION_PARTICLE_SPEED := 360.0
@@ -19,6 +20,12 @@ const HOOK_OUTLINE := Color("3b2453")
 const HOOK_COLORS := [Color("9352b1"), Color("c278d5"), Color("a050be")]
 const BLINK_DURATION := 0.42
 const BLINK_TINT := Color("78d9ee")
+const BARRIER_EMITTER_PATH := "res://assets/robot_barrier_emitter.svg"
+const BLINK_DAGGER_PATH := "res://assets/robot_blink_dagger.svg"
+const BARRIER_EMITTER_BOUNDS := Rect2(-28, -28, 56, 56)
+const BLINK_DAGGER_BOUNDS := Rect2(-2, -43, 56, 40)
+static var barrier_emitter: Texture2D
+static var blink_dagger: Texture2D
 
 var heading := 0.0
 var arena_size := Vector2.ZERO
@@ -31,6 +38,8 @@ class SuctionTrail:
 
 var suction_trails: Dictionary[int, SuctionTrail] = {}
 var hook_equipped := false
+var blink_equipped := false
+var barrier_cap_visible := false
 var hook_casting := false
 var hook_hand_position := Vector2.ZERO
 var hook_hand_heading := 0.0
@@ -56,6 +65,25 @@ func aim_at(point: Vector2) -> void:
 		heading = offset.angle()
 		_position_bag()
 		queue_redraw()
+
+func set_ability_equipment(mode: String, barrier_expanded := false) -> void:
+	hook_equipped = mode == "hook"
+	blink_equipped = mode == "blink"
+	barrier_cap_visible = mode == "barrier" and not barrier_expanded
+	if barrier_cap_visible and barrier_emitter == null:
+		barrier_emitter = _load_equipment_svg(BARRIER_EMITTER_PATH)
+	if blink_equipped and blink_dagger == null:
+		blink_dagger = _load_equipment_svg(BLINK_DAGGER_PATH)
+	queue_redraw()
+
+static func _load_equipment_svg(path: String) -> Texture2D:
+	if ResourceLoader.exists(path, "Texture2D"):
+		return load(path) as Texture2D
+	# The desktop shortcut also runs source checkouts before an editor import.
+	var source := Image.new()
+	if source.load_svg_from_buffer(FileAccess.get_file_as_bytes(path)) == OK:
+		return ImageTexture.create_from_image(source)
+	return null
 
 func intake_position() -> Vector2:
 	return position + Vector2.from_angle(heading) * INTAKE_OFFSET
@@ -231,7 +259,7 @@ func _draw_chassis(center: Vector2, angle: float, scale_amount: float, ghost: fl
 	_draw_body_circle(Vector2(1, 3).rotated(-angle), RADIUS + 2.0, Color(0.02, 0.04, 0.08, 0.65 * opacity))
 	# Low circular chassis, side brush and raised navigation sensor.
 	for side in [-1.0, 1.0]:
-		var hub := Vector2(9.0, side * 20.0)
+		var hub := Vector2(SIDE_BRUSH_HUB.x, side * SIDE_BRUSH_HUB.y)
 		for step in 3:
 			var bristle := Vector2.from_angle(side * PI / 2.0 + (step - 1) * 0.65)
 			_draw_body_line(hub, hub + bristle * 7.0, _chassis_color(Color("8f9da0"), ghost, opacity), 1.5)
@@ -257,7 +285,15 @@ func _draw_chassis(center: Vector2, angle: float, scale_amount: float, ghost: fl
 	_draw_body_line(Vector2(21.0, -9.0), Vector2(21.0, 9.0), light, 2.0)
 	if ghost > 0.0:
 		draw_arc(Vector2.ZERO, (RADIUS + 1.0) * drawing_scale, 0.0, TAU, 48, Color(BLINK_TINT, ghost * opacity), 1.5 * drawing_scale, true)
+	if barrier_cap_visible and barrier_emitter != null:
+		_draw_equipment(barrier_emitter, BARRIER_EMITTER_BOUNDS, ghost, opacity)
+	if blink_equipped and blink_dagger != null:
+		_draw_equipment(blink_dagger, BLINK_DAGGER_BOUNDS, ghost, opacity)
 	draw_set_transform(Vector2.ZERO)
+
+func _draw_equipment(texture: Texture2D, bounds: Rect2, ghost: float, opacity: float) -> void:
+	var scaled_bounds := Rect2(bounds.position * drawing_scale, bounds.size * drawing_scale)
+	draw_texture_rect(texture, scaled_bounds, false, _chassis_color(Color.WHITE, ghost, opacity))
 
 func _draw_suction_particles() -> void:
 	var intake := intake_position()

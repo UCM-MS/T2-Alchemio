@@ -220,6 +220,8 @@ func _process(_delta: float) -> void:
 	var remaining: float = collection_map.ability_cooldown
 	ability_icon.update_display(inventory.robot_module, 0.0 if ability.is_empty() else remaining, collection_map.ability_cooldown_total)
 	ability_label.text = "Prázdny slot" if ability.is_empty() else "%s  ·  Medzerník" % ability.name
+	if ability.get("mode") == "water_projectile":
+		ability_label.text += "  ·  2 H + 1 O"
 
 func _open_garage() -> void:
 	if garage.visible:
@@ -300,7 +302,7 @@ func _build_map_controls(help_button: Button) -> void:
 	screen.add_child(reset_confirmation)
 
 func _show_map_help() -> void:
-	var movement := "Vysávač ovládaš pomocou WASD alebo šípok. Oranžový otvor mieri za kurzorom a nasáva atómy do vrecka."
+	var movement := "Vysávač ovládaš pomocou WASD alebo šípok. Podrž pravé tlačidlo myši, aby sa pohyboval ku kurzoru. Oranžový otvor nasáva atómy do vrecka."
 	var hazard := "Gama častica môže vrecko roztrhnúť. Atómy, ktoré uniknú cez trhlinu, môžeš znova nazbierať."
 	if not tutorial_active:
 		movement += "\nKolieskom vyber atóm z vrecka. Ľavým kliknutím ho vystrelíš v smere kurzora. Pri zásahu sa vystrelený atóm aj gama častica zničia."

@@ -54,6 +54,7 @@ func run_checks() -> void:
 			break
 	check(main.reset_confirmation.visible and not paused, "New game is available from the menu and requires confirmation")
 	main.reset_confirmation.get_cancel_button().pressed.emit()
+	await process_frame
 	Input.action_press("move_right")
 	arena._physics_process(0.1)
 	Input.action_release("move_right")
@@ -65,6 +66,16 @@ func run_checks() -> void:
 	Input.action_release("move_right")
 	Input.action_release("move_down")
 	check(is_equal_approx(arena.collector.position.distance_to(initial), 25.5), "No diagonal speed boost")
+	arena.collector.position = initial
+	arena.camera.force_update_scroll()
+	var mouse_target: Vector2 = arena.get_global_transform_with_canvas() * (initial + Vector2.UP * 86.0)
+	map_click(mouse_target, true, MOUSE_BUTTON_RIGHT)
+	arena._physics_process(0.1)
+	var mouse_position: Vector2 = arena.collector.position
+	check(mouse_position.is_equal_approx(initial + Vector2.UP * 25.5) and arena.shots.is_empty(), "Holding right follows the cursor even with an empty bag")
+	map_click(mouse_target, false, MOUSE_BUTTON_RIGHT)
+	arena._physics_process(0.1)
+	check(arena.collector.position == mouse_position, "Releasing right stops mouse movement")
 	var margin := Vector2.ONE * float(arena.collector.EDGE_MARGIN)
 	var bag_margin := Vector2.ONE * float(arena.collector.bag.RADIUS)
 	for direction in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
@@ -150,6 +161,8 @@ func run_checks() -> void:
 	check_bag_impact(fresh_arena)
 	check_survival(main, fresh_arena)
 	check_atom_shots(main)
+	check_barrier_collisions(main.collection_map)
+	check_water_projectile(main.collection_map)
 	if failures.is_empty():
 		print("A1 PASS: input, suction, bag collisions, handoff, pickups, health, speed, ammo and gamma collisions")
 	else:
@@ -219,6 +232,7 @@ func check_bag_impact(arena: Node2D) -> void:
 	if arena.balls.is_empty():
 		return
 	var ball = arena.balls[0]
+	check(ball.position.distance_to(arena.collector.position) >= 517.9, "A new gamma spawns outside the 520-pixel exclusion zone before its first movement step")
 	ball.global_position = bag.to_global(direction * (bag.RADIUS + ball.RADIUS - 1.0))
 	arena._advance_balls(0.0)
 	check(bag.tears.size() == 1 and bag.tears[0].is_equal_approx(direction) and arena.balls.is_empty(), "A hit opens the fabric at the contact angle")
@@ -341,6 +355,91 @@ func check_atom_shots(main: Control) -> void:
 		arena._advance_shots(1.0 / 60.0)
 	check(arena.shots.is_empty() and arena.free_atoms.has(miss.atom.atom_id) and miss.atom.velocity == Vector2.ZERO, "A missed shot slows to rest and becomes collectible again")
 
+func check_barrier_collisions(arena: Node2D) -> void:
+	var origin: Vector2 = arena.collector.position
+	arena.robot_module = "hydrogen_peroxide"
+	arena.ability_cooldown = 0.0
+	var atom = arena.free_atoms[3]
+	atom.position = origin + Vector2(170, 0)
+	atom.velocity = Vector2.LEFT * 50.0
+	var repelled := add_ball(arena, origin + Vector2(0, -170))
+	var atom_target := add_ball(arena, origin + Vector2(330, 0))
+	atom_target.velocity = Vector2.LEFT * 40.0
+	var gamma_target := add_ball(arena, origin + Vector2(0, -330))
+	gamma_target.velocity = Vector2.DOWN * 45.0
+	check(arena.activate_ability(), "The H₂O₂ barrier activates")
+	arena._advance_water_barrier(0.48)
+	check(atom.barrier_deflected and repelled.barrier_deflected and not gamma_target.barrier_deflected, "The barrier arms particles inside its perimeter")
+	arena._advance_free_atoms(0.32)
+	check(atom.is_queued_for_deletion() and not arena.free_atoms.has(3), "A repelled free atom shatters on impact")
+	check(not arena.balls.has(atom_target) and atom_target.dissolve_elapsed == 0.0 and atom_target.dissolve_duration == 1.5, "A gamma hit by a repelled atom starts a 1.5 second dissolve")
+	var impacts: Array = arena.get_children().filter(func(node): return node is AtomImpact and not node.is_queued_for_deletion())
+	check(impacts.size() == 1 and impacts[0].duration == 1.5, "The repelled atom shatters over 1.5 seconds")
+	if not impacts.is_empty():
+		impacts[0]._process(1.49)
+		check(not impacts[0].is_queued_for_deletion(), "Fragments are still alive just before 1.5 seconds")
+		impacts[0]._process(0.02)
+		check(impacts[0].is_queued_for_deletion(), "Fragments are removed after 1.5 seconds")
+	arena._resolve_gamma_clashes(0.32)
+	check(not arena.balls.has(repelled) and not arena.balls.has(gamma_target), "Clashing gammas stop interacting immediately")
+	check(repelled.dissolve_elapsed == 0.0 and gamma_target.dissolve_elapsed == 0.0 and not repelled.is_queued_for_deletion(), "Both gammas start dissolving from the collision point")
+	check(repelled.dissolve_duration == 1.5 and gamma_target.dissolve_duration == 1.5, "Both gammas dissolve over 1.5 seconds after clashing")
+	repelled._process(1.49)
+	check(not repelled.is_queued_for_deletion(), "The clashing gamma remains visible while its tail disappears")
+	repelled._process(0.02)
+	check(repelled.is_queued_for_deletion(), "The clashing gamma is removed once the dissolve ends")
+
+func check_water_projectile(arena: Node2D) -> void:
+	arena.robot_module = "water"
+	arena.ability_cooldown = 0.0
+	arena.ball_spawn_in = 100.0
+	arena.clear_cargo()
+	check(not arena.activate_ability() and arena.ability_cooldown == 0.0, "A water shot without ingredients spends no cooldown")
+	for id in [4, 5, 6, 8, 9, 10]:
+		arena.free_atoms[id].suction_cooldown = 0.0
+		arena.collect_atom(id)
+	var origin: Vector2 = arena.collector.position
+	arena.collector.aim_at(origin + Vector2.RIGHT * 100.0)
+	check(arena.activate_ability() and arena.ability_cooldown == 8.0, "Water launches at the original cooldown")
+	var molecule = arena.water_projectiles[0]
+	check(arena.cargo.map(func(item): return item.id) == [8, 9, 10] and molecule.atoms.map(func(item): return item.element_id) == ["O", "H", "H"], "Each water projectile consumes a single oxygen and two hydrogen atoms")
+	check(molecule.speed == arena.SHOT_SPEED and molecule.has_bubble(), "A shielded molecule launches at atom shot speed")
+	arena._advance_water_projectiles(0.9)
+	check(molecule.speed == 65.0 and molecule.position.x > origin.x, "The molecule slows to a steady drift")
+	arena.ability_cooldown = 0.0
+	arena.collector.aim_at(origin + Vector2.LEFT * 100.0)
+	check(arena.activate_ability() and arena.water_projectiles.size() == 2, "A second water shot leaves the first molecule intact")
+	arena._advance_water_projectiles(0.0)
+	var gamma := add_ball(arena, molecule.position + Vector2.RIGHT * 120.0)
+	check(arena._water_hit(arena.balls.find(gamma), Vector2.LEFT * 130.0, 0.1) and gamma.is_queued_for_deletion(), "The bubble absorbs the first gamma")
+	check(not molecule.has_bubble() and molecule.bonds.all(func(bond): return bond), "The first hit leaves the molecule undamaged")
+	arena._advance_water_projectiles(4.99)
+	check(not molecule.has_bubble(), "The bubble does not regenerate early")
+	arena._advance_water_projectiles(0.02)
+	check(molecule.has_bubble(), "An intact molecule regains its bubble after five seconds")
+	arena._advance_water_projectiles(0.0)
+	for i in 2:
+		gamma = add_ball(arena, molecule.position + Vector2.RIGHT * 120.0)
+		arena._water_hit(arena.balls.find(gamma), Vector2.LEFT * 130.0, 0.1)
+	check(molecule.atoms[0] == null and molecule.bonds.all(func(bond): return bond), "An exposed atom is destroyed while its bonds remain visible")
+	arena._advance_water_projectiles(0.99)
+	check(arena.water_projectiles.has(molecule), "Damaged bonds hold for one second")
+	arena._advance_water_projectiles(0.02)
+	check(not arena.water_projectiles.has(molecule) and arena.free_atoms.has(4) and arena.free_atoms.has(6), "Remaining atoms become normal free atoms after the glass shatter")
+
+	var second = arena.water_projectiles[0]
+	arena._advance_water_projectiles(0.0)
+	second.bubble_ready_in = 5.0
+	var bond_center: Vector2 = second.position + second.offsets[0].lerp(second.offsets[1], 0.5)
+	var normal: Vector2 = (second.offsets[1] - second.offsets[0]).normalized().orthogonal()
+	if normal.dot(second.position + second.offsets[2] - bond_center) > 0.0:
+		normal = -normal
+	gamma = add_ball(arena, bond_center + normal * 45.0)
+	check(not arena._water_hit(arena.balls.find(gamma), -normal * 46.0, 0.1) and arena.balls.has(gamma), "A gamma striking a bond continues flying")
+	check(not second.bonds[0] and second.bonds[1] and arena.free_atoms.has(8), "Breaking one bond frees its hydrogen and leaves OH temporarily attached")
+	arena._advance_water_projectiles(1.01)
+	check(not arena.water_projectiles.has(second) and arena.free_atoms.has(9) and arena.free_atoms.has(10), "The remaining OH bond shatters and releases both atoms")
+
 func add_ball(arena: Node2D, location: Vector2) -> Ball:
 	var ball := Ball.new()
 	ball.position = location
@@ -348,10 +447,10 @@ func add_ball(arena: Node2D, location: Vector2) -> Ball:
 	arena.balls.append(ball)
 	return ball
 
-func map_click(point: Vector2, pressed: bool) -> void:
+func map_click(point: Vector2, pressed: bool, mouse_button := MOUSE_BUTTON_LEFT) -> void:
 	var button := InputEventMouseButton.new()
 	button.position = point
-	button.button_index = MOUSE_BUTTON_LEFT
+	button.button_index = mouse_button
 	button.pressed = pressed
 	root.push_input(button, true)
 

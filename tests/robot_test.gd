@@ -17,8 +17,8 @@ func run() -> void:
 
 	var names := {}
 	for substance in game.research.catalog.substances:
-		if substance.atoms.size() < 2 or not substance.get("assembly", true) or substance.get("transient", false) or substance.id in ["hydrogen_peroxide", "ozone"]:
-			check(not Abilities.MODULES.has(substance.id), "Atoms, mixtures, peroxide, ozone and transient records have no module")
+		if substance.atoms.size() < 2 or not substance.get("assembly", true) or substance.get("transient", false) or substance.id == "ozone":
+			check(not Abilities.MODULES.has(substance.id), "Atoms, mixtures, ozone and transient records have no module")
 			continue
 		var ability: Dictionary = Abilities.MODULES.get(substance.id, {})
 		check(not ability.is_empty() and not names.has(ability.get("name")), "Each molecule has a distinct module")
@@ -31,7 +31,19 @@ func run() -> void:
 			button.pressed.emit()
 			break
 	var garage = game.garage
-	check(garage.visible and garage.cards.get_child_count() == Abilities.MODULES.size() and not garage.next_button.visible, "The pause shortcut opens the garage without a way to skip the current run")
+	check(garage.visible and garage.cards.get_child_count() == Abilities.MODULES.size() and not garage.next_button.visible, "The pause shortcut opens the garage with all ability cards")
+	await process_frame
+	var first_page: Array = garage.cards.get_children().filter(func(card): return card.visible)
+	check(first_page.has(garage.cards.get_node("hydrogen_peroxide")), "Peroxide has its own garage card")
+	garage.cards.get_node("hydrogen_peroxide").pressed.emit()
+	check(garage.detail_name.text == "Odrazový impulz" and garage.tiles.hydrogen_peroxide.icon.locked, "Peroxide displays its barrier ability behind a discovery lock")
+	garage.cards.get_node("water").pressed.emit()
+	check(garage.detail_name.text == "Vodná bublina", "Water displays the bubble projectile")
+	check(garage.page_count > 1 and not garage.next_cards.disabled, "Overflow makes another page available")
+	garage.next_cards.pressed.emit()
+	check(not first_page[0].visible and garage.cards.get_child(-1).visible, "The right arrow exposes cards that did not fit")
+	garage.previous_cards.pressed.emit()
+	check(first_page[0].visible and not garage.cards.get_child(-1).visible, "The left arrow returns to the first cards")
 	var drag := {"garage": garage, "id": "H"}
 	check(arena.controls_blocked and not garage._can_drop_module(Vector2.ZERO, drag), "The garage pauses collection and rejects an atom")
 	drag.id = "hydrogen"
@@ -56,9 +68,17 @@ func run() -> void:
 	check(restored.get("robot_module") == "hydrogen" and restored.inventory.hydrogen == 1, "Legacy equipped portion returns to the available stock")
 	save.robot_module = "hydrogen_peroxide"
 	save.inventory.hydrogen_peroxide = 1
+	save.researched.append("hydrogen_peroxide")
 	restored = game.save_service.validate(save)
 	check(restored.get("robot_module") == "" and restored.inventory.hydrogen_peroxide == 1, "An old double-hook module returns its peroxide to stock")
-	check(not game.inventory.equip_robot_module("hydrogen_peroxide", game.research.researched), "Double hook can't be equipped")
+	check(not game.inventory.equip_robot_module("hydrogen_peroxide", game.research.researched), "Barrier requires the peroxide discovery")
+	game.research.discover("hydrogen_peroxide")
+	garage._refresh()
+	check(garage._can_drop_module(Vector2.ZERO, {"garage": garage, "id": "hydrogen_peroxide"}) and not garage.tiles.hydrogen_peroxide.icon.locked, "Discovering peroxide unlocks its module")
+	check(game.inventory.equip_robot_module("hydrogen_peroxide", game.research.researched), "Barrier equips")
+	restored = game.save_service.validate(game.save_service.snapshot(game.inventory, game.research))
+	check(restored.get("robot_module") == "hydrogen_peroxide", "A modern save restores the barrier")
+	game.inventory.equip_robot_module("hydrogen", game.research.researched)
 	garage.back_button.pressed.emit()
 	check(not arena.controls_blocked and game.map_page.visible, "Closing the garage restores the same collection")
 
@@ -150,21 +170,40 @@ func run() -> void:
 	arena._advance_bag(0.01)
 	check(first.position.distance_to(second.position) < arena.collector.bag.ATOM_RADIUS, "Bag particles pass through each other")
 
-	check(game.inventory.equip_robot_module("water", game.research.researched) and game.inventory.stock.hydrogen == 0, "Switching modules preserves stock")
+	check(game.inventory.equip_robot_module("hydrogen_peroxide", game.research.researched) and game.inventory.stock.hydrogen == 0, "Switching modules preserves stock")
 	game._robot_module_changed()
+	arena._refresh_ability_effects()
+	check(arena.collector.barrier_cap_visible, "Equipped peroxide shows the crystals on the chassis")
 	check(not arena.activate_ability(), "Swapping modules keeps the current cooldown")
 	arena.ability_cooldown = 0.0
 	atom.position = arena.collector.position + Vector2.RIGHT * 120.0
-	atom.velocity = Vector2(65.0, 18.0)
+	atom.velocity = Vector2(-65.0, 18.0)
 	ball.position = arena.collector.position + Vector2.LEFT * 160.0
 	ball.velocity = Vector2(150.0, 25.0)
 	var key := InputEventKey.new()
 	key.physical_keycode = KEY_SPACE
 	key.pressed = true
 	arena._unhandled_key_input(key)
-	check(atom.velocity.is_equal_approx(Vector2(-65.0, -18.0)) and ball.velocity.is_equal_approx(Vector2(-150.0, -25.0)), "Space activates the water pulse and reverses nearby atoms and gamma particles")
+	check(is_instance_valid(arena.water_barrier) and arena.pulse_left == 0.0, "Space casts the purple peroxide barrier")
+	check(not arena.collector.barrier_cap_visible, "The expanding barrier replaces the resting hexagons")
 	game._process(0.0)
-	check(game.ability_icon.seconds == 5.0, "Map displays the cooldown")
+	check(game.ability_icon.seconds == 12.0 and game.ability_icon.remaining_fraction == 1.0, "The HUD displays the barrier's full 12-second cooldown")
+	arena._advance_water_barrier(0.05)
+	check(atom.velocity == Vector2(-65.0, 18.0) and ball.velocity == Vector2(150.0, 25.0), "Particles beyond the expanding barrier keep their original paths")
+	arena._advance_water_barrier(0.43)
+	check(atom.velocity.is_equal_approx(Vector2.RIGHT * 560.0) and ball.velocity.is_equal_approx(Vector2.LEFT * 560.0), "The barrier strongly repels atoms and gamma particles away from its center")
+	check(atom.suction_cooldown > 0.0, "Repelled atoms temporarily ignore suction")
+	atom.velocity = Vector2.RIGHT * 170.0
+	ball.position = arena.water_barrier.position + Vector2.UP * 260.0
+	var cast_origin: Vector2 = arena.water_barrier.position
+	arena.collector.position += Vector2.DOWN * 40.0
+	arena._advance_water_barrier(0.08)
+	check(atom.velocity == Vector2.RIGHT * 170.0 and ball.velocity == Vector2.LEFT * 560.0 and arena.water_barrier.position == arena.collector.position, "The barrier follows the robot, does not hit twice, and ignores targets outside its rim")
+	arena.collector.position = cast_origin
+	arena._advance_water_barrier(0.2)
+	arena._refresh_ability_effects()
+	check(not is_instance_valid(arena.water_barrier), "The barrier is removed after fading")
+	check(arena.collector.barrier_cap_visible, "The hexagons return when the wave fades")
 
 	arena.robot_module = "methane"
 	arena.ability_cooldown = 0.0
@@ -182,6 +221,7 @@ func run() -> void:
 	origin = arena.collector.position
 	arena.collector.aim_at(origin + Vector2.RIGHT * 100.0)
 	check(arena.activate_ability() and is_equal_approx(arena.collector.position.x - origin.x, 205.0), "Oxygen blink displaces the robot immediately")
+	check(arena.collector.blink_equipped and not arena.collector.barrier_cap_visible, "Blink equips the blade and hides the barrier cap")
 	game._process(0.0)
 	check(game.ability_label.text.contains("Blink"), "The HUD displays Blink for oxygen")
 	check(arena.collector.blink_origin == origin and arena.collector.blink_elapsed == 0.0 and arena.collector.bag.modulate.a < 1.0, "Blink starts a ghost exchange from the old position")
@@ -205,6 +245,7 @@ func run() -> void:
 	for loose_atom in arena.free_atoms.values():
 		loose_atom.position = arena.collector.position + Vector2(-210.0, 130.0)
 		loose_atom.velocity = Vector2.ZERO
+		loose_atom.suction_cooldown = 0.0
 	far_atom.position = arena.collector.position + Vector2(488.0, 29.0)
 	ball.position = arena.collector.position + Vector2(-280.0, 0.0)
 	check(arena.activate_ability() and arena.ability_cooldown == 2.5, "Long hook also starts a 2.5-second cooldown")

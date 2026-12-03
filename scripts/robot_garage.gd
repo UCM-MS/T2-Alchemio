@@ -8,6 +8,8 @@ const UI = preload("res://scripts/workspace_ui.gd")
 const Abilities = preload("res://scripts/robot_abilities.gd")
 const AbilityIcon = preload("res://scripts/ability_icon.gd")
 const Collector = preload("res://scripts/collector.gd")
+const CARD_SIZE := Vector2(94, 98)
+const CARD_GAP := 8
 
 var inventory: RefCounted
 var research: RefCounted
@@ -23,6 +25,11 @@ var detail_name: Label
 var detail_description: Label
 var detail_hint: Label
 var cards: HBoxContainer
+var card_window: Control
+var previous_cards: Button
+var next_cards: Button
+var card_page := 0
+var page_count := 1
 var tiles := {}
 var inspected_id := ""
 
@@ -76,12 +83,25 @@ func _ready() -> void:
 	var shelf_header := UI.row(shelf, 12)
 	UI.label(shelf_header, "Schopnosti", 16, UI.TEXT, true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	UI.label(shelf_header, "Potiahni odomknutú schopnosť do slotu.", 14, UI.MUTED)
-	var scroll := ScrollContainer.new()
-	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	shelf.add_child(scroll)
-	cards = UI.row(scroll, 8)
+	var navigation := UI.row(shelf, CARD_GAP)
+	previous_cards = UI.button(navigation, "←")
+	previous_cards.tooltip_text = "Predchádzajúce karty"
+	card_window = Control.new()
+	card_window.clip_contents = true
+	card_window.custom_minimum_size = CARD_SIZE
+	card_window.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	navigation.add_child(card_window)
+	cards = UI.row(card_window, CARD_GAP)
+	cards.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	cards.alignment = BoxContainer.ALIGNMENT_CENTER
-	cards.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	next_cards = UI.button(navigation, "→")
+	next_cards.tooltip_text = "Ďalšie karty"
+	for arrow in [previous_cards, next_cards]:
+		arrow.custom_minimum_size = Vector2(38, 42)
+		arrow.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	previous_cards.pressed.connect(_turn_cards.bind(-1))
+	next_cards.pressed.connect(_turn_cards.bind(1))
+	card_window.resized.connect(_layout_cards)
 	next_button = UI.button(page, "Nový zber  →")
 	next_button.custom_minimum_size = Vector2(170, 44)
 	next_button.size_flags_horizontal = Control.SIZE_SHRINK_END
@@ -123,6 +143,7 @@ func show_for(stock: RefCounted, progress: RefCounted, back_text: String, can_st
 	_show_details(inventory.robot_module)
 	_refresh()
 	show()
+	_layout_cards()
 	_layout_robot()
 	back_button.grab_focus()
 
@@ -130,7 +151,7 @@ func _add_card(item: Dictionary) -> void:
 	var id: String = item.id
 	var button := UI.button(cards, "")
 	button.name = id
-	button.custom_minimum_size = Vector2(94, 98)
+	button.custom_minimum_size = CARD_SIZE
 	button.pressed.connect(_show_details.bind(id))
 	button.mouse_entered.connect(_show_details.bind(id))
 	button.focus_entered.connect(_show_details.bind(id))
@@ -147,14 +168,27 @@ func _add_card(item: Dictionary) -> void:
 	formula.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tiles[id] = {"button": button, "icon": icon, "formula": item.display_formula}
 
+func _turn_cards(step: int) -> void:
+	card_page = posmod(card_page + step, page_count)
+	_layout_cards()
+
+func _layout_cards() -> void:
+	var per_page := maxi(1, floori((card_window.size.x + CARD_GAP) / (CARD_SIZE.x + CARD_GAP)))
+	page_count = maxi(1, ceili(float(cards.get_child_count()) / per_page))
+	card_page = mini(card_page, page_count - 1)
+	var first := card_page * per_page
+	for index in cards.get_child_count():
+		cards.get_child(index).visible = index >= first and index < first + per_page
+	previous_cards.disabled = page_count == 1
+	next_cards.disabled = page_count == 1
+
 func _refresh() -> void:
 	var id: String = inventory.robot_module
 	var ability: Dictionary = Abilities.MODULES.get(id, {})
 	slot_icon.update_display(id)
 	slot_label.text = ability.get("name", "Prázdny slot")
 	remove_button.disabled = id.is_empty()
-	robot.hook_equipped = ability.get("mode") == "hook"
-	robot.queue_redraw()
+	robot.set_ability_equipment(ability.get("mode", ""))
 	_update_slot_outline()
 	for module_id in tiles:
 		var tile: Dictionary = tiles[module_id]

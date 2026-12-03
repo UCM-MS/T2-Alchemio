@@ -86,8 +86,8 @@ func validate(value: Variant) -> Dictionary:
 	var module: Variant = value.get("robot_module", "")
 	if not module is String:
 		return {}
-	# Pre-garage saves already include any equipped molecule in their total stock.
-	if module == "hydrogen_peroxide" and totals[module] > 0:
+	# Pre-garage saves used peroxide for Double Hook and already include it in stock.
+	if version < 5 and module == "hydrogen_peroxide":
 		module = ""
 	if not module.is_empty():
 		if not RobotAbilities.MODULES.has(module):

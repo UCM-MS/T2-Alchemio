@@ -6,8 +6,10 @@ const DURATION := 0.55
 static var impact_sound: AudioStreamWAV
 var fragments := BondShatter.new()
 var elapsed := 0.0
+var duration: float
 
-func _init(radius: float, tint: Color) -> void:
+func _init(radius: float, tint: Color, effect_duration: float = DURATION) -> void:
+	duration = effect_duration
 	fragments.add_radial(radius, tint)
 	z_index = 4
 
@@ -28,14 +30,15 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	elapsed += delta
-	if elapsed >= DURATION:
+	if elapsed >= duration:
 		queue_free()
 	else:
 		queue_redraw()
 
 func _draw() -> void:
-	var opacity := 1.0 - smoothstep(0.09, DURATION, elapsed)
+	var fragment_time := elapsed * DURATION / duration
+	var opacity := 1.0 - smoothstep(0.09, DURATION, fragment_time)
 	var flash := 1.0 - smoothstep(0.0, 0.18, elapsed)
 	if flash > 0.0:
 		draw_arc(Vector2.ZERO, 15.0 + elapsed * 135.0, 0.0, TAU, 40, Color(0.82, 0.62, 1.0, flash), 2.0, true)
-	fragments.draw(self, elapsed, opacity)
+	fragments.draw(self, fragment_time, opacity)

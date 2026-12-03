@@ -11,6 +11,7 @@ var velocity := Vector2.ZERO
 var suction_phase := SuctionPhase.FREE
 var suction_cooldown := 0.0
 var needs_suction_approach := false
+var barrier_deflected := false
 
 func configure(id: int, element: Dictionary) -> void:
 	atom_id = id

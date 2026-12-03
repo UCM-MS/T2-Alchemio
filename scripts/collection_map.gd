@@ -13,6 +13,9 @@ const Ball = preload("res://scripts/collection_ball.gd")
 const Bag = preload("res://scripts/collection_bag.gd")
 const Pickup = preload("res://scripts/collection_pickup.gd")
 const Abilities = preload("res://scripts/robot_abilities.gd")
+const WaterBarrier = preload("res://scripts/water_barrier.gd")
+const WaterProjectile = preload("res://scripts/water_projectile.gd")
+const WaterImpact = preload("res://scripts/water_impact.gd")
 const TutorialContent = preload("res://scripts/tutorial_content.gd")
 const WORLD_SIZE := Vector2(2600, 1800)
 const TUTORIAL_WORLD_SIZE := Vector2(1280, 720)
@@ -26,6 +29,8 @@ const BALL_SPEED_UP_INTERVAL := 10.0
 const BALL_SPEED_UP_STEP := 0.08
 const BALL_SPAWN_RATE_PER_SECOND := 0.015
 const MAX_BALL_SPAWN_RATE := 3.0
+const BALL_MIN_SPAWN_DISTANCE := 520.0
+const BALL_MAX_SPAWN_DISTANCE := 780.0
 const HOOK_CAST_TIME := 1.05
 const HOOK_GRIP_TIME := 0.13
 const HOOK_PULL_TIME := 0.85
@@ -36,6 +41,8 @@ const SHOT_LOAD_TIME := 0.24
 const SHOT_SPEED := 530.0
 const SHOT_BRAKE_AFTER := 145.0
 const SHOT_BRAKING := 610.0
+const BARRIER_KICK_SPEED := 560.0
+const BARRIER_IMPACT_DURATION := 1.5
 class AtomShot:
 	var atom: Atom
 	var bag_origin := Vector2.ZERO
@@ -52,7 +59,11 @@ var capacity: int
 var active := true:
 	set(value):
 		active = value
+		if not active:
+			following_mouse = false
 		_sync_gamma_audio()
+var following_mouse := false
+var pointer_position := Vector2.ZERO
 var lives := MAX_LIVES
 var collection_time := 0.0
 var ball_speed_multiplier := 1.0
@@ -68,12 +79,16 @@ var robot_module := ""
 var controls_blocked := false:
 	set(value):
 		controls_blocked = value
+		if controls_blocked:
+			following_mouse = false
 		_sync_gamma_audio()
 var ability_cooldown := 0.0
 var ability_cooldown_total := Abilities.COOLDOWN
 var boost_left := 0.0
 var shield_left := 0.0
 var pulse_left := 0.0
+var water_barrier: WaterBarrier
+var water_projectiles: Array[WaterProjectile] = []
 var hook_phase := HookPhase.IDLE
 var hook_tip := Vector2.ZERO
 var hook_direction := Vector2.ZERO
@@ -99,6 +114,7 @@ func _ready() -> void:
 	collector.position = arena_size / 2
 	add_child(collector)
 	collector.z_index = 1
+	get_window().focus_exited.connect(func(): following_mouse = false)
 	var listener := AudioListener2D.new()
 	collector.add_child(listener)
 	listener.make_current()
@@ -117,6 +133,7 @@ func _ready() -> void:
 		_add_pickup(Pickup.Kind.HEAL, Vector2(224, 118))
 	cargo_changed.emit(cargo.duplicate(true), capacity)
 	health_changed.emit(lives)
+	_refresh_ability_effects()
 	queue_redraw()
 
 func _spawn_tutorial_atoms(elements: Array) -> void:
@@ -165,9 +182,18 @@ func _spawn_regular_atoms(elements: Array) -> void:
 		free_atoms[first_id].position = collector.position + Vector2(0, 130)
 
 func handle_map_input(event: InputEvent) -> void:
-	if not active or controls_blocked or tutorial_mode:
+	if not active or controls_blocked:
 		return
-	if not event is InputEventMouseButton or not event.pressed or event.canceled or cargo.is_empty():
+	if event is InputEventMouseMotion and following_mouse:
+		pointer_position = event.position
+		following_mouse = (event.button_mask & MOUSE_BUTTON_MASK_RIGHT) != 0
+	if not event is InputEventMouseButton:
+		return
+	if event.button_index == MOUSE_BUTTON_RIGHT:
+		following_mouse = event.pressed and not event.canceled
+		pointer_position = event.position
+		return
+	if tutorial_mode or not event.pressed or event.canceled or cargo.is_empty():
 		return
 	match event.button_index:
 		MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN:
@@ -177,6 +203,10 @@ func handle_map_input(event: InputEvent) -> void:
 		MOUSE_BUTTON_LEFT:
 			collector.aim_at(get_global_transform_with_canvas().affine_inverse() * event.position)
 			fire_selected_atom()
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and (not event.pressed or event.canceled):
+		following_mouse = false
 
 func fire_selected_atom() -> bool:
 	if not active or controls_blocked or tutorial_mode or cargo.is_empty():
@@ -218,6 +248,8 @@ func activate_ability() -> bool:
 	if ability.mode == "hook" and hook_phase != HookPhase.IDLE:
 		return false
 	var forward := Vector2.from_angle(collector.heading)
+	if ability.mode == "water_projectile" and not _launch_water(forward):
+		return false
 	ability_cooldown_total = Abilities.cooldown_for(ability)
 	ability_cooldown = ability_cooldown_total
 	match ability.mode:
@@ -229,6 +261,12 @@ func activate_ability() -> bool:
 			hook_distance_left = ability.reach
 			hook_cast_speed = hook_distance_left / HOOK_CAST_TIME
 			hook_width = ability.width
+		"barrier":
+			water_barrier = WaterBarrier.new()
+			water_barrier.position = collector.position
+			water_barrier.max_radius = ability.radius
+			water_barrier.z_index = collector.z_index
+			add_child(water_barrier)
 		"pulse":
 			pulse_left = 0.32
 			collector.pulse_radius = ability.radius
@@ -363,7 +401,7 @@ func _stow_hook() -> void:
 
 func _refresh_ability_effects() -> void:
 	var ability: Dictionary = Abilities.MODULES.get(robot_module, {})
-	collector.hook_equipped = ability.get("mode") == "hook"
+	collector.set_ability_equipment(ability.get("mode", ""), is_instance_valid(water_barrier))
 	collector.hook_casting = hook_phase != HookPhase.IDLE
 	collector.hook_hand_position = to_global(hook_tip)
 	collector.hook_hand_heading = hook_direction.angle()
@@ -380,7 +418,6 @@ func _refresh_ability_effects() -> void:
 			collector.hook_hand_heading = lerp_angle(hook_direction.angle(), collector.heading, fraction)
 			collector.hook_openness = lerpf(hook_stow_openness, 0.25, fraction)
 	collector.pulse_fraction = pulse_left / 0.32
-	collector.queue_redraw()
 
 func _physics_process(delta: float) -> void:
 	if not active or controls_blocked:
@@ -397,14 +434,20 @@ func _physics_process(delta: float) -> void:
 		collector.suction_multiplier = 1.0
 	var speed_multiplier := 2.0 if boost_left > 0.0 else 1.0
 	var direction := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	if following_mouse and direction.is_zero_approx() and delta > 0.0:
+		# Recalculate the destination as the camera moves under the stationary cursor.
+		var target := get_global_transform_with_canvas().affine_inverse() * pointer_position
+		direction = ((target - collector.position) / (Collector.SPEED * delta * speed_multiplier)).limit_length()
 	var previous_position := collector.position
 	collector.move_in_arena(direction, delta * speed_multiplier)
 	collector.aim_at(get_global_mouse_position())
 	if delta > 0.0:
 		collector.advance_blink(delta)
 		_advance_hook(delta)
+		_advance_water_barrier(delta)
 		_advance_free_atoms(delta, collector.position - previous_position)
 		_advance_shots(delta)
+		_advance_water_projectiles(delta)
 		_advance_balls(delta)
 		if not active:
 			return
@@ -419,6 +462,40 @@ func _physics_process(delta: float) -> void:
 			collect_atom(id)
 			if controls_blocked:
 				break
+
+func _advance_water_barrier(delta: float) -> void:
+	if not is_instance_valid(water_barrier):
+		return
+	water_barrier.position = collector.position
+	if not water_barrier.advance(delta):
+		water_barrier.queue_free()
+		water_barrier = null
+		return
+	for atom: Atom in free_atoms.values():
+		if water_barrier.reaches(atom):
+			atom.velocity = _barrier_kick(atom, atom.velocity)
+			atom.barrier_deflected = true
+			atom.suction_phase = Atom.SuctionPhase.RELEASED
+			atom.suction_cooldown = ESCAPE_COOLDOWN
+	for shot in shots:
+		if shot.loaded_time >= SHOT_LOAD_TIME and water_barrier.reaches(shot.atom):
+			shot.atom.velocity = _barrier_kick(shot.atom, shot.atom.velocity)
+			shot.atom.barrier_deflected = true
+	for ball in balls:
+		if water_barrier.reaches(ball):
+			ball.velocity = _barrier_kick(ball, ball.velocity)
+			ball.barrier_deflected = true
+			ball.queue_redraw()
+
+func _barrier_kick(target: Node2D, velocity: Vector2) -> Vector2:
+	if target == hook_target:
+		_stow_hook()
+	var outward := water_barrier.position.direction_to(target.position)
+	if outward.is_zero_approx():
+		outward = -velocity.normalized()
+	if outward.is_zero_approx():
+		outward = Vector2.from_angle(collector.heading)
+	return outward * maxf(BARRIER_KICK_SPEED, velocity.length())
 
 func _advance_free_atoms(delta: float, robot_motion: Vector2 = Vector2.ZERO) -> void:
 	var suction_sources: Dictionary[int, Vector2] = {}
@@ -437,12 +514,20 @@ func _advance_free_atoms(delta: float, robot_motion: Vector2 = Vector2.ZERO) -> 
 			else:
 				airflow = Vector2.ZERO
 		if not airflow.is_zero_approx():
+			atom.barrier_deflected = false
 			suction_sources[atom.atom_id] = atom.position
 			_step_atom_suction(atom, airflow, delta)
 		else:
 			if atom.suction_phase != Atom.SuctionPhase.FREE:
 				atom.suction_phase = Atom.SuctionPhase.RELEASED
-			atom.position += atom.velocity * delta
+			var end := atom.position + atom.velocity * delta
+			if atom.barrier_deflected:
+				var hit := _shot_target(atom.position, end, delta)
+				if not hit.is_empty():
+					_resolve_atom_gamma_impact(atom, atom.position.lerp(end, hit.time), hit.index, delta * hit.time)
+					free_atoms.erase(atom.atom_id)
+					continue
+			atom.position = end
 			if atom.suction_phase == Atom.SuctionPhase.FREE and not atom.needs_suction_approach and atom.element_id not in ["H", "O"]:
 				atom.velocity = atom.velocity.move_toward(Vector2.ZERO, 155.0 * delta)
 		_reflect_at_walls(atom)
@@ -497,13 +582,8 @@ func _advance_shots(delta: float) -> void:
 		var end := stop.clamp(padding, arena_size - padding)
 		var hit := _shot_target(start, end, delta)
 		if not hit.is_empty():
-			var impact := AtomImpact.new(Atom.RADIUS, atom.tint)
-			impact.position = start.lerp(end, hit.time)
-			add_child(impact)
-			_remove_ball_at(hit.index)
+			_resolve_atom_gamma_impact(atom, start.lerp(end, hit.time), hit.index, delta * hit.time)
 			shots.remove_at(index)
-			atom.hide()
-			atom.queue_free()
 			continue
 		shot.distance += start.distance_to(end)
 		atom.position = end
@@ -514,36 +594,192 @@ func _advance_shots(delta: float) -> void:
 			atom.suction_cooldown = ESCAPE_COOLDOWN
 			free_atoms[atom.atom_id] = atom
 
+func _launch_water(direction: Vector2) -> bool:
+	var oxygen_index := -1
+	var hydrogen_indices: Array[int] = []
+	for index in cargo.size():
+		match cargo[index].element:
+			"O":
+				if oxygen_index < 0:
+					oxygen_index = index
+			"H":
+				if hydrogen_indices.size() < 2:
+					hydrogen_indices.append(index)
+	if oxygen_index < 0 or hydrogen_indices.size() < 2:
+		return false
+	var indices: Array[int] = [oxygen_index]
+	indices.append_array(hydrogen_indices)
+	var particles: Array[Atom] = []
+	for index in indices:
+		particles.append(collector.bag.take_atom(cargo[index].id))
+	indices.sort()
+	indices.reverse()
+	for index in indices:
+		_remove_cargo_at(index)
+	var molecule := WaterProjectile.new()
+	var padding := Vector2.ONE * WaterProjectile.BUBBLE_RADIUS
+	molecule.position = (collector.position + direction * (Collector.RADIUS + WaterProjectile.BUBBLE_RADIUS)).clamp(padding, arena_size - padding)
+	molecule.z_index = 2
+	add_child(molecule)
+	molecule.launch(particles, direction, SHOT_SPEED)
+	water_projectiles.append(molecule)
+	cargo_changed.emit(cargo.duplicate(true), capacity)
+	return true
+
+func _advance_water_projectiles(delta: float) -> void:
+	for molecule in water_projectiles.duplicate():
+		molecule.advance(delta, arena_size)
+		if molecule.break_in == 0.0:
+			_shatter_water_bonds(molecule, molecule.position, [0, 1])
+
+func _water_hit(ball_index: int, motion: Vector2, delta: float) -> bool:
+	var ball := balls[ball_index]
+	var hit := {}
+	var target: WaterProjectile
+	for molecule in water_projectiles:
+		var candidate := molecule.find_collision(ball.position, motion, Ball.RADIUS)
+		if not candidate.is_empty() and (hit.is_empty() or candidate.time < hit.time):
+			hit = candidate
+			target = molecule
+	if target == null:
+		return false
+	var center := target.previous_position.lerp(target.position, hit.time)
+	var atom_index: int = hit.index
+	match hit.kind:
+		"bubble":
+			target.bubble_ready_in = WaterProjectile.BUBBLE_RECHARGE
+			target.queue_redraw()
+			var pop := WaterImpact.new()
+			pop.position = center
+			pop.pop_radius = WaterProjectile.BUBBLE_RADIUS
+			add_child(pop)
+			_remove_ball_at(ball_index)
+			return true
+		"atom":
+			var atom := target.atoms[atom_index]
+			target.atoms[atom_index] = null
+			target.begin_breakdown()
+			_resolve_atom_gamma_impact(atom, center + target.offsets[atom_index], ball_index, delta * hit.time)
+			return true
+		"bond":
+			target.begin_breakdown()
+			_shatter_water_bonds(target, center, [atom_index])
+	return false
+
+func _shatter_water_bonds(molecule: WaterProjectile, center: Vector2, indices: Array[int]) -> void:
+	var effect := WaterImpact.new()
+	effect.position = center
+	for index in indices:
+		if not molecule.bonds[index]:
+			continue
+		var a := molecule.offsets[0]
+		var b := molecule.offsets[index + 1]
+		var direction := a.direction_to(b)
+		effect.shatter.add_bond(a + direction * Atom.RADIUS, b - direction * Atom.RADIUS)
+		molecule.bonds[index] = false
+	if effect.shatter.shards.is_empty():
+		effect.free()
+	else:
+		add_child(effect)
+	for index in molecule.atoms.size():
+		var atom := molecule.atoms[index]
+		if not is_instance_valid(atom) or molecule.is_bound(index):
+			continue
+		atom.reparent(self)
+		atom.z_index = 0
+		atom.velocity = molecule.direction * molecule.speed
+		atom.barrier_deflected = false
+		atom.suction_cooldown = 0.0
+		atom.needs_suction_approach = false
+		free_atoms[atom.atom_id] = atom
+		molecule.atoms[index] = null
+	if not molecule.is_bound(0):
+		water_projectiles.erase(molecule)
+		molecule.hide()
+		molecule.queue_free()
+	else:
+		molecule.queue_redraw()
+
+func _resolve_atom_gamma_impact(atom: Atom, atom_center: Vector2, ball_index: int, hit_time: float) -> void:
+	var ball := balls[ball_index]
+	var after_barrier := atom.barrier_deflected or ball.barrier_deflected
+	var duration := BARRIER_IMPACT_DURATION if after_barrier else AtomImpact.DURATION
+	var impact := AtomImpact.new(Atom.RADIUS, atom.tint, duration)
+	impact.position = atom_center
+	add_child(impact)
+	atom.hide()
+	atom.queue_free()
+	if not after_barrier:
+		_remove_ball_at(ball_index)
+		return
+	var ball_center := ball.position + _gamma_motion(ball, hit_time)
+	var direction := ball_center.direction_to(atom_center)
+	ball = _detach_ball_at(ball_index)
+	ball.begin_dissolve(ball_center + direction * Ball.RADIUS, direction, duration, false)
+
 func _shot_target(start: Vector2, end: Vector2, delta: float) -> Dictionary:
 	var hit := -1
 	var earliest := INF
 	for index in balls.size():
 		var ball := balls[index]
-		var initial := start - ball.position
-		var change := end - start
-		if ball != hook_target:
-			change -= ball.velocity * ball_speed_multiplier * delta
-		var c := initial.length_squared() - (Atom.RADIUS + Ball.RADIUS) ** 2
-		var time := 0.0
-		if c > 0.0:
-			var a := change.length_squared()
-			var b := initial.dot(change)
-			var discriminant := b * b - a * c
-			if a <= 0.0 or b >= 0.0 or discriminant < 0.0:
-				continue
-			time = (-b - sqrt(discriminant)) / a
+		var time := _impact_fraction(start - ball.position, end - start - _gamma_motion(ball, delta), Atom.RADIUS + Ball.RADIUS)
 		if time <= 1.0 and time < earliest:
 			earliest = time
 			hit = index
 	return {} if hit < 0 else {"index": hit, "time": earliest}
 
-func _remove_ball_at(index: int) -> void:
+func _impact_fraction(offset: Vector2, motion: Vector2, radius: float) -> float:
+	var c := offset.length_squared() - radius * radius
+	if c <= 0.0:
+		return 0.0
+	var a := motion.length_squared()
+	var b := offset.dot(motion)
+	var discriminant := b * b - a * c
+	if a <= 0.0 or b >= 0.0 or discriminant < 0.0:
+		return INF
+	return (-b - sqrt(discriminant)) / a
+
+func _gamma_motion(ball: Ball, delta: float) -> Vector2:
+	return Vector2.ZERO if ball == hook_target else ball.velocity * ball_speed_multiplier * delta
+
+func _detach_ball_at(index: int) -> Ball:
 	var ball: Ball = balls.pop_at(index)
 	ball.set_flight_sound_enabled(false)
 	if ball == hook_target:
 		_stow_hook()
+	return ball
+
+func _remove_ball_at(index: int) -> void:
+	var ball := _detach_ball_at(index)
 	ball.hide()
 	ball.queue_free()
+
+func _resolve_gamma_clashes(delta: float) -> void:
+	for source: Ball in balls.duplicate():
+		if not source.barrier_deflected or not balls.has(source):
+			continue
+		var motion := _gamma_motion(source, delta)
+		var target: Ball
+		var earliest := INF
+		for candidate in balls:
+			if candidate == source:
+				continue
+			var relative_motion := motion - _gamma_motion(candidate, delta)
+			var time := _impact_fraction(source.position - candidate.position, relative_motion, Ball.RADIUS * 2.0)
+			if time <= 1.0 and time < earliest:
+				earliest = time
+				target = candidate
+		if target == null:
+			continue
+		var source_hit := source.position + motion * earliest
+		var target_hit := target.position + _gamma_motion(target, delta) * earliest
+		var contact := source_hit.lerp(target_hit, 0.5)
+		if hook_target == source or hook_target == target:
+			_stow_hook()
+		balls.erase(source)
+		balls.erase(target)
+		source.begin_dissolve(contact, target_hit - source_hit, BARRIER_IMPACT_DURATION, true)
+		target.begin_dissolve(contact, source_hit - target_hit, BARRIER_IMPACT_DURATION, false)
 
 func _advance_balls(delta: float) -> void:
 	if not tutorial_mode:
@@ -552,13 +788,17 @@ func _advance_balls(delta: float) -> void:
 		if ball_spawn_in <= 0.0:
 			_spawn_ball()
 			ball_spawn_in = randf_range(4.5, 7.2)
+	_resolve_gamma_clashes(delta)
 	var bounds := Rect2(Vector2.ZERO, arena_size).grow(65.0)
 	for index in range(balls.size() - 1, -1, -1):
 		var ball := balls[index]
 		ball.set_flight_sound_enabled(active and not controls_blocked and ball != hook_target and not ball.velocity.is_zero_approx())
 		if ball == hook_target:
 			continue
-		ball.position += ball.velocity * ball_speed_multiplier * delta
+		var motion := _gamma_motion(ball, delta)
+		if _water_hit(index, motion, delta):
+			continue
+		ball.position += motion
 		var hit_bag := ball.global_position.distance_squared_to(collector.bag.global_position) <= (Bag.RADIUS + Ball.RADIUS) ** 2
 		var hit_body := ball.position.distance_squared_to(collector.position) <= (Collector.RADIUS + Ball.RADIUS) ** 2
 		if hit_bag and not collector.shielded:
@@ -575,10 +815,12 @@ func _advance_balls(delta: float) -> void:
 
 func _spawn_ball() -> void:
 	var padding := Vector2.ONE * Ball.RADIUS
+	var angle := randf_range(0.0, TAU)
 	for attempt in 6:
-		var approach := Vector2.from_angle(randf_range(0.0, TAU))
-		var spawn := (collector.position + approach * randf_range(380.0, 555.0)).clamp(padding, arena_size - padding)
-		if spawn.distance_squared_to(collector.position) < 325.0 ** 2:
+		var approach := Vector2.from_angle(angle + TAU * attempt / 6.0)
+		var distance := randf_range(BALL_MIN_SPAWN_DISTANCE, BALL_MAX_SPAWN_DISTANCE)
+		var spawn := (collector.position + approach * distance).clamp(padding, arena_size - padding)
+		if spawn.distance_squared_to(collector.position) < BALL_MIN_SPAWN_DISTANCE ** 2:
 			continue
 		var target := to_local(collector.bag.global_position) + approach.orthogonal() * randf_range(-90.0, 90.0)
 		if randf() < 0.45:

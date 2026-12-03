@@ -3,12 +3,14 @@ extends Control
 const UI = preload("res://scripts/workspace_ui.gd")
 const ART_PATHS := {
 	"hydrogen": "res://assets/hook_ability.png",
+	"hydrogen_peroxide": "res://assets/water_pulse.png",
 	"oxygen": "res://UI_Concepts/Blink_Ability.png",
 	"methane": "res://UI_Concepts/Dash_Ability.png",
 }
 const COLORS := {
 	"hydrogen": Color("c188ff"), "carbon_monoxide": Color("d699fa"),
-	"oxygen": Color("58d8ff"), "ethanol": Color("7af1c6"), "water": Color("79aaff"),
+	"oxygen": Color("58d8ff"), "ethanol": Color("7af1c6"), "water": Color("82ebdb"),
+	"hydrogen_peroxide": Color("ef9bff"),
 	"carbon_dioxide": Color("ffbe70"), "methane": Color("ffc477"),
 	"methanol": Color("68edd2"), "formic_acid": Color("f49de9"), "acetic_acid": Color("ff968d"),
 }
@@ -102,13 +104,19 @@ func _draw_symbol(color: Color) -> void:
 		"ethanol":
 			_stroke([Vector2(0,-21), Vector2(17,-13), Vector2(14,9), Vector2(0,21), Vector2(-14,9), Vector2(-17,-13), Vector2(0,-21)], color)
 			_arrow(Vector2(-8, -1), Vector2(9, -1), color)
-		"water", "carbon_dioxide":
-			var radius := 14.0 if module_id == "water" else 20.0
+		"hydrogen_peroxide", "carbon_dioxide":
+			var radius := 14.0 if module_id == "hydrogen_peroxide" else 20.0
 			draw_circle(Vector2.ZERO, 4, color, true, -1.0, true)
 			draw_arc(Vector2.ZERO, radius, 0, TAU, 32, color, 2.6, true)
 			for i in 4:
 				var direction := Vector2.from_angle(i * PI / 2.0)
 				draw_line(direction * (radius + 2), direction * (radius + 7), color, 2.0, true)
+		"water":
+			for bubble: Vector3 in [Vector3(-10, 7, 10), Vector3(9, -8, 12), Vector3(12, 14, 5)]:
+				var center := Vector2(bubble.x, bubble.y)
+				draw_circle(center, bubble.z, Color(color, 0.18), true, -1.0, true)
+				draw_arc(center, bubble.z, 0.0, TAU, 28, color, 2.0, true)
+				draw_circle(center - Vector2.ONE * bubble.z * 0.3, 1.7, Color.WHITE, true, -1.0, true)
 		"methane":
 			_arrow(Vector2(-13, 13), Vector2(5,-11), color)
 			_arrow(Vector2(0, 15), Vector2(18,-9), color)
