@@ -1,6 +1,7 @@
 extends RefCounted
 const Catalog = preload("res://scripts/catalog.gd")
 const RobotAbilities = preload("res://scripts/robot_abilities.gd")
+const Inventory = preload("res://scripts/inventory.gd")
 const VERSION := 5
 const REMOVED_SUBSTANCES := ["nitrogen", "ammonia"]
 const MAX_PORTIONS := 1000000000
@@ -17,6 +18,9 @@ func snapshot(inventory: RefCounted, research: RefCounted) -> Dictionary:
 		"version": VERSION,
 		"inventory": totals,
 		"robot_module": inventory.robot_module,
+		"robot_weapon": inventory.robot_weapon,
+		"water_rifle_unlocked": inventory.water_rifle_unlocked,
+		"water_quest_started": inventory.water_quest_started,
 		"researched": research.researched.keys(),
 		"completed_experiments": research.completed_experiments.keys(),
 		"legacy_carbon_unlocked": research.legacy_carbon_unlocked,
@@ -95,9 +99,14 @@ func validate(value: Variant) -> Dictionary:
 		if not researched.has(module):
 			module = ""
 	var saved_entry: Variant = value.get("entry_stage", "")
+	var water_unlocked: bool = value.get("water_rifle_unlocked", false) == true
+	var weapon := Inventory.WATER_RIFLE if water_unlocked and value.get("robot_weapon") == Inventory.WATER_RIFLE else Inventory.ATOM_RIFLE
 	return {
 		"inventory": totals,
 		"robot_module": module,
+		"robot_weapon": weapon,
+		"water_rifle_unlocked": water_unlocked,
+		"water_quest_started": water_unlocked or value.get("water_quest_started", false) == true,
 		"researched": researched,
 		"available_elements": available,
 		"completed_experiments": completed,

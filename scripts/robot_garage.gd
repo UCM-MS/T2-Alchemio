@@ -3,11 +3,15 @@ extends Control
 signal return_requested
 signal new_collection_requested
 signal module_changed
+signal weapon_changed
 
 const UI = preload("res://scripts/workspace_ui.gd")
 const Abilities = preload("res://scripts/robot_abilities.gd")
 const AbilityIcon = preload("res://scripts/ability_icon.gd")
 const Collector = preload("res://scripts/collector.gd")
+const Inventory = preload("res://scripts/inventory.gd")
+const WeaponIcon = preload("res://scripts/weapon_icon.gd")
+const VISIBLE_MODULES := ["hydrogen", "oxygen", "water", "hydrogen_peroxide"]
 const CARD_SIZE := Vector2(94, 98)
 const CARD_GAP := 8
 
@@ -32,6 +36,10 @@ var card_page := 0
 var page_count := 1
 var tiles := {}
 var inspected_id := ""
+var weapon_slot_label: Label
+var weapon_slot_icon: WeaponIcon
+var weapon_buttons := {}
+var weapon_states := {}
 
 func _ready() -> void:
 	theme = UI.theme()
@@ -79,7 +87,9 @@ func _ready() -> void:
 	detail_hint = UI.label(details, "", 14, UI.MINT)
 	detail_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
-	var shelf := UI.column(page, 8)
+	var shelves := UI.row(page, 20)
+	var shelf := UI.column(shelves, 8)
+	shelf.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var shelf_header := UI.row(shelf, 12)
 	UI.label(shelf_header, "Schopnosti", 16, UI.TEXT, true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	UI.label(shelf_header, "Potiahni odomknutú schopnosť do slotu.", 14, UI.MUTED)
@@ -102,6 +112,7 @@ func _ready() -> void:
 	previous_cards.pressed.connect(_turn_cards.bind(-1))
 	next_cards.pressed.connect(_turn_cards.bind(1))
 	card_window.resized.connect(_layout_cards)
+	_build_weapon_shelf(shelves)
 	next_button = UI.button(page, "Nový zber  →")
 	next_button.custom_minimum_size = Vector2(170, 44)
 	next_button.size_flags_horizontal = Control.SIZE_SHRINK_END
@@ -130,6 +141,46 @@ func _build_slot(parent: Control) -> void:
 	slot_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	remove_button = UI.button(mount, "Odobrať")
 	remove_button.pressed.connect(_remove_module)
+	var weapon_caption := UI.label(mount, "Slot zbrane", 16, UI.MINT, true)
+	weapon_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var weapon_slot := UI.panel(mount, UI.BG, 8, 14)
+	weapon_slot.name = "WeaponSlot"
+	weapon_slot.custom_minimum_size.y = 56
+	var selected := UI.row(weapon_slot, 6)
+	var slot_art := WeaponIcon.new()
+	slot_art.custom_minimum_size = Vector2(34, 30)
+	selected.add_child(slot_art)
+	weapon_slot_icon = slot_art
+	weapon_slot_label = UI.label(selected, "", 14, UI.TEXT, true)
+	weapon_slot_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	weapon_slot_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+
+func _build_weapon_shelf(parent: Control) -> void:
+	var shelf := UI.column(parent, 8)
+	UI.label(shelf, "Zbrane", 16, UI.TEXT, true)
+	var choices := UI.row(shelf, CARD_GAP)
+	for id in Inventory.WEAPON_NAMES:
+		var choice := UI.button(choices, "")
+		choice.custom_minimum_size = Vector2(126, CARD_SIZE.y)
+		choice.pressed.connect(_equip_weapon.bind(id))
+		var contents := UI.column(choice, 2)
+		contents.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		contents.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		contents.alignment = BoxContainer.ALIGNMENT_CENTER
+		var art := WeaponIcon.new()
+		art.water = id == Inventory.WATER_RIFLE
+		art.custom_minimum_size.y = 40
+		contents.add_child(art)
+		UI.label(contents, Inventory.WEAPON_NAMES[id], 14, UI.TEXT, true).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		var state := UI.label(contents, "", 12, UI.MUTED)
+		state.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		weapon_buttons[id] = choice
+		weapon_states[id] = state
+
+func _equip_weapon(id: String) -> void:
+	if inventory.equip_weapon(id):
+		_refresh()
+		weapon_changed.emit()
 
 func show_for(stock: RefCounted, progress: RefCounted, back_text: String, can_start_collection: bool) -> void:
 	inventory = stock
@@ -138,7 +189,7 @@ func show_for(stock: RefCounted, progress: RefCounted, back_text: String, can_st
 	next_button.visible = can_start_collection
 	if tiles.is_empty():
 		for item in research.catalog.substances:
-			if Abilities.MODULES.has(item.id):
+			if item.id in VISIBLE_MODULES:
 				_add_card(item)
 	_show_details(inventory.robot_module)
 	_refresh()
@@ -189,6 +240,17 @@ func _refresh() -> void:
 	slot_label.text = ability.get("name", "Prázdny slot")
 	remove_button.disabled = id.is_empty()
 	robot.set_ability_equipment(ability.get("mode", ""))
+	robot.set_water_cannon(inventory.robot_weapon == Inventory.WATER_RIFLE)
+	weapon_slot_label.text = Inventory.WEAPON_NAMES[inventory.robot_weapon]
+	weapon_slot_icon.water = inventory.robot_weapon == Inventory.WATER_RIFLE
+	for weapon_id in weapon_buttons:
+		var weapon: Button = weapon_buttons[weapon_id]
+		var equipped: bool = inventory.robot_weapon == weapon_id
+		var locked: bool = weapon_id == Inventory.WATER_RIFLE and not inventory.water_rifle_unlocked
+		weapon_states[weapon_id].text = "Zamknutá" if locked else ("Nasadená" if equipped else "")
+		weapon.disabled = locked
+		weapon.tooltip_text = "Doruč vodu smädnému robotovi v teréne." if locked else ("2 H + 1 O na výstrel molekuly vody." if weapon_id == Inventory.WATER_RIFLE else "Strieľa jednotlivé atómy z vrecka.")
+		weapon.add_theme_stylebox_override("normal", UI.box(UI.ACTIVE if equipped else UI.PANEL, UI.TEAL if equipped else UI.EDGE, 16, 8, 2 if equipped else 1))
 	_update_slot_outline()
 	for module_id in tiles:
 		var tile: Dictionary = tiles[module_id]

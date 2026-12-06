@@ -162,6 +162,7 @@ func run_checks() -> void:
 	check_survival(main, fresh_arena)
 	check_atom_shots(main)
 	check_barrier_collisions(main.collection_map)
+	check_water_mission(main)
 	check_water_projectile(main.collection_map)
 	if failures.is_empty():
 		print("A1 PASS: input, suction, bag collisions, handoff, pickups, health, speed, ammo and gamma collisions")
@@ -316,7 +317,7 @@ func check_atom_shots(main: Control) -> void:
 	arena.set_physics_process(false)
 	for id in [0, 1, 2]:
 		arena.collect_atom(id)
-	check(main.ammo_selector.rounds.map(func(item): return item.id) == [0, 1, 2], "Ammo follows the arrival order")
+	check(main.ammo_selector.rounds.map(func(item): return item.element) == ["H", "O"], "The roulette shows each available atom type once")
 	var wheel := InputEventMouseButton.new()
 	wheel.position = root.get_visible_rect().get_center()
 	wheel.pressed = true
@@ -332,6 +333,7 @@ func check_atom_shots(main: Control) -> void:
 		check(false, "Left click launches an atom")
 		return
 	check(arena.shots.size() == 1 and arena.cargo.map(func(item): return item.id) == [0, 2], "The shot removes the chosen atom and preserves the order of the rest")
+	check(main.ammo_selector.rounds.map(func(item): return item.element) == ["H"], "The roulette removes the last spent atom type")
 	var shot = arena.shots[0]
 	check(shot.atom.atom_id == 1 and shot.direction.is_equal_approx(Vector2.RIGHT), "The shot records the cursor direction on the click")
 	arena.collector.aim_at(origin + Vector2.UP)
@@ -389,47 +391,83 @@ func check_barrier_collisions(arena: Node2D) -> void:
 	repelled._process(0.02)
 	check(repelled.is_queued_for_deletion(), "The clashing gamma is removed once the dissolve ends")
 
-func check_water_projectile(arena: Node2D) -> void:
+func check_water_mission(main: Control) -> void:
+	var arena = main.collection_map
+	main._process(0.0)
+	check(not arena.water_mission.available and not main.water_quest_marker.visible, "The mission and its marker are hidden before water is discovered")
 	arena.robot_module = "water"
 	arena.ability_cooldown = 0.0
 	arena.ball_spawn_in = 100.0
 	arena.clear_cargo()
-	check(not arena.activate_ability() and arena.ability_cooldown == 0.0, "A water shot without ingredients spends no cooldown")
+	var origin: Vector2 = arena.collector.position
+	arena.collector.aim_at(origin + Vector2.RIGHT * 100.0)
+	check(arena.activate_ability() and arena.ability_cooldown == 8.0 and arena.water_bubbles.size() == 1 and arena.water_projectiles.is_empty(), "The H₂O ability launches just a bubble even with an empty bag")
+	var bubble = arena.water_bubbles[0]
+	var gamma := add_ball(arena, bubble.position + Vector2.RIGHT * 110.0)
+	check(arena._bubble_hit(arena.balls.find(gamma), Vector2.LEFT * 130.0) and arena.water_bubbles.is_empty() and gamma.is_queued_for_deletion(), "The standalone bubble pops and absorbs one gamma")
+	check(not main.inventory.equip_weapon("water_rifle"), "The water rifle cannot be equipped before delivery")
+	main._discover_products({"water": 1})
+	main._process(0.0)
+	check(arena.water_mission.available and main.water_quest_marker.visible and main.water_quest_marker.text == "?", "Discovering water reveals the station and an NPC question mark")
+	check(not arena.water_mission.can_supply(arena.water_mission.station), "The station waits until the player meets the robot")
+	arena.collector.position = arena.water_mission.receiver
+	arena._advance_water_mission(0.1)
+	main._process(0.0)
+	check(main.inventory.water_quest_started and main.water_quest_marker.text == "!" and main.water_quest_toast.visible, "Approaching the robot starts the quest and marks the water station")
+	arena.collector.position = arena.water_mission.station
+	check(not arena.fire_selected_atom(), "Station water requires three atoms")
+	for id in [11, 12, 14]:
+		arena.free_atoms[id].suction_cooldown = 0.0
+		arena.collect_atom(id)
+	check(arena.fire_selected_atom() and arena.cargo.is_empty() and arena.water_projectiles.size() == 1, "The station launches a molecule using two H and one O")
+	for i in 120:
+		arena._advance_water_projectiles(0.2)
+	check(arena.water_mission.delivered and main.inventory.water_rifle_unlocked and arena.water_projectiles.is_empty(), "The intact water shot crosses the map and revives the robot")
+	main._process(0.0)
+	check(arena.water_mission.waiting_robot.visible and arena.water_mission.speech_left > 0.0 and not main.water_quest_marker.visible, "The robot thanks the player and the quest marker disappears")
+	check(not arena.water_mission.can_supply(arena.water_mission.station), "The station closes after the delivery")
+	arena._advance_water_mission(3.2)
+	check(arena.water_mission.waiting_robot.position != arena.water_mission.receiver and arena.water_mission.waiting_robot.visible, "The revived robot walks away after thanking the player")
+	arena._advance_water_mission(2.0)
+	check(not arena.water_mission.waiting_robot.visible, "The robot leaves once its departure animation ends")
+	main._open_garage()
+	check(not main.garage.weapon_buttons.water_rifle.disabled, "The recovered rifle appears unlocked in the garage")
+	main.garage.weapon_buttons.water_rifle.pressed.emit()
+	check(main.garage.robot.water_cannon_equipped and main.garage.weapon_slot_label.text == "Vodná puška", "The garage equips and previews the water cannon")
+	main._close_garage()
+	check(arena.robot_weapon == "water_rifle" and arena.collector.water_cannon_equipped, "The equipped cannon appears on the field robot")
+	var checkpoint: Dictionary = main.save_service.validate(main.save_service.snapshot(main.inventory, main.research))
+	check(checkpoint.water_quest_started and checkpoint.water_rifle_unlocked and checkpoint.robot_weapon == "water_rifle", "Quest, weapon unlock and equipment survive save validation")
+	arena.collector.position = origin
+
+func check_water_projectile(arena: Node2D) -> void:
+	check(not arena.fire_selected_atom(), "The water rifle does not fire without ingredients")
 	for id in [4, 5, 6, 8, 9, 10]:
 		arena.free_atoms[id].suction_cooldown = 0.0
 		arena.collect_atom(id)
 	var origin: Vector2 = arena.collector.position
 	arena.collector.aim_at(origin + Vector2.RIGHT * 100.0)
-	check(arena.activate_ability() and arena.ability_cooldown == 8.0, "Water launches at the original cooldown")
+	check(arena.ammo_types.map(func(item): return item.element) == ["H₂O"], "The rifle only offers a funded water round")
+	check(arena.fire_selected_atom(), "The water rifle launches a molecule outside of the station")
 	var molecule = arena.water_projectiles[0]
 	check(arena.cargo.map(func(item): return item.id) == [8, 9, 10] and molecule.atoms.map(func(item): return item.element_id) == ["O", "H", "H"], "Each water projectile consumes a single oxygen and two hydrogen atoms")
-	check(molecule.speed == arena.SHOT_SPEED and molecule.has_bubble(), "A shielded molecule launches at atom shot speed")
+	check(molecule.speed == arena.SHOT_SPEED and arena.water_bubbles.is_empty(), "Water rifle rounds have no surrounding bubble")
 	arena._advance_water_projectiles(0.9)
 	check(molecule.speed == 65.0 and molecule.position.x > origin.x, "The molecule slows to a steady drift")
-	arena.ability_cooldown = 0.0
 	arena.collector.aim_at(origin + Vector2.LEFT * 100.0)
-	check(arena.activate_ability() and arena.water_projectiles.size() == 2, "A second water shot leaves the first molecule intact")
+	check(arena.fire_selected_atom() and arena.water_projectiles.size() == 2 and arena.ammo_types.is_empty(), "A second water shot keeps the first and spends the last available round")
+	var second = arena.water_projectiles[1]
+	check_hooked_molecule(arena, second, origin)
 	arena._advance_water_projectiles(0.0)
 	var gamma := add_ball(arena, molecule.position + Vector2.RIGHT * 120.0)
-	check(arena._water_hit(arena.balls.find(gamma), Vector2.LEFT * 130.0, 0.1) and gamma.is_queued_for_deletion(), "The bubble absorbs the first gamma")
-	check(not molecule.has_bubble() and molecule.bonds.all(func(bond): return bond), "The first hit leaves the molecule undamaged")
-	arena._advance_water_projectiles(4.99)
-	check(not molecule.has_bubble(), "The bubble does not regenerate early")
-	arena._advance_water_projectiles(0.02)
-	check(molecule.has_bubble(), "An intact molecule regains its bubble after five seconds")
-	arena._advance_water_projectiles(0.0)
-	for i in 2:
-		gamma = add_ball(arena, molecule.position + Vector2.RIGHT * 120.0)
-		arena._water_hit(arena.balls.find(gamma), Vector2.LEFT * 130.0, 0.1)
+	check(arena._water_hit(arena.balls.find(gamma), Vector2.LEFT * 130.0, 0.1) and gamma.is_queued_for_deletion(), "An unshielded water round is damaged by its first gamma hit")
 	check(molecule.atoms[0] == null and molecule.bonds.all(func(bond): return bond), "An exposed atom is destroyed while its bonds remain visible")
 	arena._advance_water_projectiles(0.99)
 	check(arena.water_projectiles.has(molecule), "Damaged bonds hold for one second")
 	arena._advance_water_projectiles(0.02)
 	check(not arena.water_projectiles.has(molecule) and arena.free_atoms.has(4) and arena.free_atoms.has(6), "Remaining atoms become normal free atoms after the glass shatter")
 
-	var second = arena.water_projectiles[0]
 	arena._advance_water_projectiles(0.0)
-	second.bubble_ready_in = 5.0
 	var bond_center: Vector2 = second.position + second.offsets[0].lerp(second.offsets[1], 0.5)
 	var normal: Vector2 = (second.offsets[1] - second.offsets[0]).normalized().orthogonal()
 	if normal.dot(second.position + second.offsets[2] - bond_center) > 0.0:
@@ -439,6 +477,26 @@ func check_water_projectile(arena: Node2D) -> void:
 	check(not second.bonds[0] and second.bonds[1] and arena.free_atoms.has(8), "Breaking one bond frees its hydrogen and leaves OH temporarily attached")
 	arena._advance_water_projectiles(1.01)
 	check(not arena.water_projectiles.has(second) and arena.free_atoms.has(9) and arena.free_atoms.has(10), "The remaining OH bond shatters and releases both atoms")
+
+func check_hooked_molecule(arena: Node2D, molecule: Node2D, origin: Vector2) -> void:
+	molecule.position = origin + Vector2(215.0, 69.0)
+	arena._advance_water_projectiles(0.0)
+	arena.robot_module = "hydrogen"
+	arena.ability_cooldown = 0.0
+	arena.collector.aim_at(origin + Vector2.RIGHT * 100.0)
+	check(arena.activate_ability(), "The hook casts towards the molecule")
+	arena._advance_hook(0.9)
+	check(arena.hook_target == molecule.atoms[2], "The hook catches an individual hydrogen atom in the molecule")
+	var before := molecule.position
+	var oxygen_before: Vector2 = molecule.atoms[0].global_position
+	arena._advance_hook(0.14)
+	arena._advance_hook(0.43)
+	var pulled := molecule.position
+	arena._advance_water_projectiles(0.43)
+	check(pulled.x < before.x and molecule.position == pulled and (molecule.atoms[0].global_position - oxygen_before).is_equal_approx(pulled - before), "The entire molecule follows the hook instead of drifting independently")
+	arena._advance_hook(0.45)
+	check(arena.hook_target == null and molecule.speed == arena.HOOK_RELEASE_SPEED and molecule.bonds.all(func(bond): return bond), "The hook releases an intact drifting molecule")
+	molecule.position = origin - Vector2.RIGHT * 230.0
 
 func add_ball(arena: Node2D, location: Vector2) -> Ball:
 	var ball := Ball.new()

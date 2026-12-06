@@ -1,10 +1,11 @@
 extends Node2D
 
 const Bag = preload("res://scripts/collection_bag.gd")
+const WeaponArt = preload("res://scripts/weapon_art.gd")
 const RADIUS := 22.0
 const SPEED := 255.0
-const INTAKE_OFFSET := 19.0
-const INTAKE_HALF_WIDTH := 11.0
+const INTAKE_OFFSET := WeaponArt.INTAKE_OFFSET
+const INTAKE_HALF_WIDTH := WeaponArt.INTAKE_HALF_WIDTH
 const SIDE_BRUSH_HUB := Vector2(9.0, 20.0)
 const SUCTION_RANGE := 168.0
 const SUCTION_HALF_ANGLE := PI / 4.0
@@ -38,6 +39,7 @@ class SuctionTrail:
 
 var suction_trails: Dictionary[int, SuctionTrail] = {}
 var hook_equipped := false
+var water_cannon_equipped := false
 var blink_equipped := false
 var barrier_cap_visible := false
 var hook_casting := false
@@ -74,6 +76,10 @@ func set_ability_equipment(mode: String, barrier_expanded := false) -> void:
 		barrier_emitter = _load_equipment_svg(BARRIER_EMITTER_PATH)
 	if blink_equipped and blink_dagger == null:
 		blink_dagger = _load_equipment_svg(BLINK_DAGGER_PATH)
+	queue_redraw()
+
+func set_water_cannon(equipped: bool) -> void:
+	water_cannon_equipped = equipped
 	queue_redraw()
 
 static func _load_equipment_svg(path: String) -> Texture2D:
@@ -275,14 +281,7 @@ func _draw_chassis(center: Vector2, angle: float, scale_amount: float, ghost: fl
 	_draw_body_circle(Vector2(-9, -5), 2.0, _chassis_color(Color("a0c9c6"), ghost, opacity))
 	_draw_body_line(Vector2(4, -6), Vector2(4, 6), _chassis_color(Color("738c94"), ghost, opacity), 1.0)
 
-	# The amber grille alone shows the direction of the invisible suction zone.
-	var grille := Rect2(INTAKE_OFFSET - 6.0, -INTAKE_HALF_WIDTH, 8.0, INTAKE_HALF_WIDTH * 2.0)
-	draw_rect(Rect2(grille.position * drawing_scale, grille.size * drawing_scale), _chassis_color(Color("162432"), ghost, opacity))
-	var light := Color("ff9d45") if suction_enabled else Color("b28764")
-	light = _chassis_color(light, ghost, opacity)
-	for y in range(-8, 9, 4):
-		_draw_body_line(Vector2(16.0, y), Vector2(20.0, y), light, 1.5)
-	_draw_body_line(Vector2(21.0, -9.0), Vector2(21.0, 9.0), light, 2.0)
+	WeaponArt.draw(self, Vector2.ZERO, drawing_scale, water_cannon_equipped, suction_enabled, _chassis_color.bind(ghost, opacity))
 	if ghost > 0.0:
 		draw_arc(Vector2.ZERO, (RADIUS + 1.0) * drawing_scale, 0.0, TAU, 48, Color(BLINK_TINT, ghost * opacity), 1.5 * drawing_scale, true)
 	if barrier_cap_visible and barrier_emitter != null:

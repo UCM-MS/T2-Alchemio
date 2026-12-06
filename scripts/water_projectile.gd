@@ -1,19 +1,17 @@
 extends Node2D
 
 const Atom = preload("res://scripts/atom.gd")
-const BUBBLE_RADIUS := 68.0
-const BUBBLE_RECHARGE := 5.0
+const CLEARANCE := 68.0
 const BOND_DELAY := 1.0
 const DRIFT_SPEED := 65.0
 const BRAKING := 610.0
 const BOND_WIDTH := 5.0
 const SHAPE := [Vector2(21, 0), Vector2(-26, -40), Vector2(-26, 40)]
-const TINT := Color("82ebdb")
 
 var atoms: Array[Atom] = []
 var offsets := PackedVector2Array()
 var bonds: Array[bool] = [true, true]
-var bubble_ready_in := 0.0
+var drift_speed := DRIFT_SPEED
 var break_in := -1.0
 var direction := Vector2.RIGHT
 var speed := 0.0
@@ -35,22 +33,22 @@ func launch(particles: Array[Atom], heading: Vector2, launch_speed: float) -> vo
 		offsets.append(offset)
 		atoms.append(atom)
 
-func advance(delta: float, arena_size: Vector2) -> void:
-	previous_position = position
-	var next_speed := move_toward(speed, DRIFT_SPEED, BRAKING * delta)
-	var braking_time := minf(delta, (speed - next_speed) / BRAKING)
-	var travel := (speed + next_speed) * 0.5 * braking_time + next_speed * (delta - braking_time)
-	var padding := Vector2.ONE * BUBBLE_RADIUS
-	position = (position + direction * travel).clamp(padding, arena_size - padding)
+func advance(delta: float, arena_size: Vector2, held := false) -> void:
+	previous_position = previous_position + motion if held else position
+	if not held:
+		var next_speed := move_toward(speed, minf(speed, drift_speed), BRAKING * delta)
+		var braking_time := minf(delta, (speed - next_speed) / BRAKING)
+		var travel := (speed + next_speed) * 0.5 * braking_time + next_speed * (delta - braking_time)
+		position = bounded_position(position + direction * travel, arena_size)
+		speed = next_speed
 	motion = position - previous_position
-	speed = next_speed
-	bubble_ready_in = maxf(0.0, bubble_ready_in - delta)
 	if break_in >= 0.0:
 		break_in = maxf(0.0, break_in - delta)
 	queue_redraw()
 
-func has_bubble() -> bool:
-	return bubble_ready_in <= 0.0 and break_in < 0.0
+func bounded_position(point: Vector2, arena_size: Vector2) -> Vector2:
+	var padding := Vector2.ONE * CLEARANCE
+	return point.clamp(padding, arena_size - padding)
 
 func is_bound(index: int) -> bool:
 	return (bonds[0] or bonds[1]) if index == 0 else bonds[index - 1]
@@ -63,9 +61,6 @@ func begin_breakdown() -> void:
 func find_collision(gamma_position: Vector2, gamma_motion: Vector2, gamma_radius: float) -> Dictionary:
 	var start := gamma_position - previous_position
 	var movement := gamma_motion - motion
-	if has_bubble():
-		var bubble_time := _circle_entry(start, movement, BUBBLE_RADIUS + gamma_radius)
-		return {"kind": "bubble", "index": -1, "time": bubble_time} if bubble_time <= 1.0 else {}
 	var best := INF
 	var result := {}
 	for index in atoms.size():
@@ -113,7 +108,3 @@ func _draw() -> void:
 			continue
 		draw_line(offsets[0], offsets[index + 1], Color("254053"), BOND_WIDTH + 2.0, true)
 		draw_line(offsets[0], offsets[index + 1], Color("a9e3ed"), BOND_WIDTH - 1.0, true)
-	if has_bubble():
-		draw_circle(Vector2.ZERO, BUBBLE_RADIUS, Color(TINT, 0.095), true, -1.0, true)
-		draw_arc(Vector2.ZERO, BUBBLE_RADIUS, 0.0, TAU, 56, Color(TINT, 0.85), 2.5, true)
-		draw_arc(Vector2.ZERO, BUBBLE_RADIUS - 5.0, PI * 1.12, PI * 1.55, 16, Color("d7fff2"), 2.2, true)

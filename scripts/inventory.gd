@@ -2,10 +2,22 @@ extends RefCounted
 ## Session stock and temporarily transferred laboratory portions.
 const Catalog = preload("res://scripts/catalog.gd")
 const RobotAbilities = preload("res://scripts/robot_abilities.gd")
+const ATOM_RIFLE := "atom_rifle"
+const WATER_RIFLE := "water_rifle"
+const WEAPON_NAMES := {ATOM_RIFLE: "Obyčajná puška", WATER_RIFLE: "Vodná puška"}
 var stock: Dictionary = {}
 var sample: Dictionary = {}
 var outlets: Dictionary = {}
 var robot_module := ""
+var robot_weapon := ATOM_RIFLE
+var water_rifle_unlocked := false
+var water_quest_started := false
+
+func equip_weapon(id: String) -> bool:
+	if not WEAPON_NAMES.has(id) or id == robot_weapon or (id == WATER_RIFLE and not water_rifle_unlocked):
+		return false
+	robot_weapon = id
+	return true
 
 func equip_robot_module(id: String, discoveries: Dictionary) -> bool:
 	if id == robot_module or not RobotAbilities.MODULES.has(id) or not discoveries.has(id):

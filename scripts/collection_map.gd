@@ -4,6 +4,8 @@ signal collection_finished(atoms: Array[Dictionary])
 signal health_changed(lives: int)
 signal robot_destroyed
 signal ammo_selected(index: int)
+signal water_rifle_earned
+signal water_quest_accepted
 const Catalog = preload("res://scripts/catalog.gd")
 const UI = preload("res://scripts/workspace_ui.gd")
 const Atom = preload("res://scripts/atom.gd")
@@ -16,6 +18,9 @@ const Abilities = preload("res://scripts/robot_abilities.gd")
 const WaterBarrier = preload("res://scripts/water_barrier.gd")
 const WaterProjectile = preload("res://scripts/water_projectile.gd")
 const WaterImpact = preload("res://scripts/water_impact.gd")
+const WaterMission = preload("res://scripts/water_mission.gd")
+const Bubble = preload("res://scripts/drifting_bubble.gd")
+const Inventory = preload("res://scripts/inventory.gd")
 const TutorialContent = preload("res://scripts/tutorial_content.gd")
 const WORLD_SIZE := Vector2(2600, 1800)
 const TUTORIAL_WORLD_SIZE := Vector2(1280, 720)
@@ -42,6 +47,7 @@ const SHOT_SPEED := 530.0
 const SHOT_BRAKE_AFTER := 145.0
 const SHOT_BRAKING := 610.0
 const BARRIER_KICK_SPEED := 560.0
+const STATION_WATER_SPEED := 150.0
 const BARRIER_IMPACT_DURATION := 1.5
 class AtomShot:
 	var atom: Atom
@@ -68,6 +74,7 @@ var lives := MAX_LIVES
 var collection_time := 0.0
 var ball_speed_multiplier := 1.0
 var ammo_index := 0
+var ammo_types: Array[Dictionary] = []
 var shots: Array[AtomShot] = []
 var available_elements: Array[String] = ["H", "O"]
 var tutorial_mode := false
@@ -89,6 +96,18 @@ var shield_left := 0.0
 var pulse_left := 0.0
 var water_barrier: WaterBarrier
 var water_projectiles: Array[WaterProjectile] = []
+var water_bubbles: Array[Bubble] = []
+var water_mission: WaterMission
+var water_rifle_unlocked := false
+var water_recipe_known := false
+var water_quest_started := false
+var robot_weapon := Inventory.ATOM_RIFLE:
+	set(value):
+		robot_weapon = value
+		if is_instance_valid(collector):
+			collector.set_water_cannon(robot_weapon == Inventory.WATER_RIFLE)
+			_sync_ammo()
+			ammo_selected.emit(ammo_index)
 var hook_phase := HookPhase.IDLE
 var hook_tip := Vector2.ZERO
 var hook_direction := Vector2.ZERO
@@ -109,6 +128,7 @@ func _ready() -> void:
 		available_elements = ["O"]
 	capacity = TutorialContent.OXYGEN_ATOMS if tutorial_mode else int(data["collection"]["capacity"])
 	collector = Collector.new()
+	collector.set_water_cannon(robot_weapon == Inventory.WATER_RIFLE)
 	collector.name = "Collector"
 	collector.arena_size = arena_size
 	collector.position = arena_size / 2
@@ -129,9 +149,16 @@ func _ready() -> void:
 		_spawn_tutorial_atoms(data.elements)
 	else:
 		_spawn_regular_atoms(data.elements)
+		water_mission = WaterMission.new()
+		water_mission.station = Vector2(188, 192)
+		water_mission.receiver = arena_size - Vector2(190, 185)
+		water_mission.available = water_recipe_known or water_rifle_unlocked
+		water_mission.quest_started = water_quest_started or water_rifle_unlocked
+		water_mission.delivered = water_rifle_unlocked
+		add_child(water_mission)
 		_add_pickup(Pickup.Kind.BAG, Vector2(-216, -94))
 		_add_pickup(Pickup.Kind.HEAL, Vector2(224, 118))
-	cargo_changed.emit(cargo.duplicate(true), capacity)
+	_publish_cargo()
 	health_changed.emit(lives)
 	_refresh_ability_effects()
 	queue_redraw()
@@ -197,8 +224,10 @@ func handle_map_input(event: InputEvent) -> void:
 		return
 	match event.button_index:
 		MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN:
+			if ammo_types.is_empty():
+				return
 			var step := 1 if event.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1
-			ammo_index = posmod(ammo_index + step, cargo.size())
+			ammo_index = posmod(ammo_index + step, ammo_types.size())
 			ammo_selected.emit(ammo_index)
 		MOUSE_BUTTON_LEFT:
 			collector.aim_at(get_global_transform_with_canvas().affine_inverse() * event.position)
@@ -211,8 +240,20 @@ func _input(event: InputEvent) -> void:
 func fire_selected_atom() -> bool:
 	if not active or controls_blocked or tutorial_mode or cargo.is_empty():
 		return false
+	var forward := Vector2.from_angle(collector.heading)
+	if is_instance_valid(water_mission) and water_mission.can_supply(collector.position):
+		var direction := collector.position.direction_to(water_mission.receiver)
+		return _launch_water(direction, STATION_WATER_SPEED)
+	if robot_weapon == Inventory.WATER_RIFLE:
+		return _launch_water(forward)
+	if ammo_types.is_empty():
+		return false
+	var symbol: String = ammo_types[ammo_index].element
+	var index := cargo.find_custom(func(record): return record.element == symbol)
+	if index < 0:
+		return false
 	var bag := collector.bag
-	var atom := bag.take_atom(cargo[ammo_index].id)
+	var atom := bag.take_atom(cargo[index].id)
 	if atom == null:
 		return false
 	var shot := AtomShot.new()
@@ -223,16 +264,32 @@ func fire_selected_atom() -> bool:
 	atom.global_rotation = 0.0
 	atom.z_index = 3
 	shots.append(shot)
-	_remove_cargo_at(ammo_index)
-	cargo_changed.emit(cargo.duplicate(true), capacity)
+	_remove_cargo_at(index)
+	_publish_cargo()
 	return true
 
 func _remove_cargo_at(index: int) -> void:
 	cargo.remove_at(index)
-	if index < ammo_index:
-		ammo_index -= 1
-	ammo_index = clampi(ammo_index, 0, maxi(0, cargo.size() - 1))
 	collector.suction_enabled = true
+
+func _sync_ammo() -> void:
+	var selected: String = ammo_types[ammo_index].element if ammo_index < ammo_types.size() else ""
+	ammo_types = []
+	if robot_weapon == Inventory.WATER_RIFLE:
+		if not _water_ingredients().is_empty():
+			ammo_types.append({"element": "H₂O"})
+	else:
+		var seen := {}
+		for record in cargo:
+			if not seen.has(record.element):
+				seen[record.element] = true
+				ammo_types.append(record.duplicate())
+	var matching := ammo_types.find_custom(func(record): return record.element == selected)
+	ammo_index = matching if matching >= 0 else clampi(ammo_index, 0, maxi(0, ammo_types.size() - 1))
+
+func _publish_cargo() -> void:
+	_sync_ammo()
+	cargo_changed.emit(cargo.duplicate(true), capacity)
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_SPACE:
@@ -248,8 +305,6 @@ func activate_ability() -> bool:
 	if ability.mode == "hook" and hook_phase != HookPhase.IDLE:
 		return false
 	var forward := Vector2.from_angle(collector.heading)
-	if ability.mode == "water_projectile" and not _launch_water(forward):
-		return false
 	ability_cooldown_total = Abilities.cooldown_for(ability)
 	ability_cooldown = ability_cooldown_total
 	match ability.mode:
@@ -267,6 +322,14 @@ func activate_ability() -> bool:
 			water_barrier.max_radius = ability.radius
 			water_barrier.z_index = collector.z_index
 			add_child(water_barrier)
+		"bubble":
+			var bubble := Bubble.new()
+			bubble.direction = forward
+			var padding := Vector2.ONE * Bubble.RADIUS
+			bubble.position = (collector.position + forward * (Collector.RADIUS + Bubble.RADIUS)).clamp(padding, arena_size - padding)
+			bubble.z_index = 2
+			add_child(bubble)
+			water_bubbles.append(bubble)
 		"pulse":
 			pulse_left = 0.32
 			collector.pulse_radius = ability.radius
@@ -314,7 +377,7 @@ func _advance_hook(delta: float) -> void:
 			if is_instance_valid(hook_target):
 				var radius := Atom.RADIUS if hook_target is Atom else Ball.RADIUS
 				hook_grip_offset = hook_direction * (radius + 4.0)
-				hook_retract_start = hook_target.position - hook_grip_offset
+				hook_retract_start = to_local(hook_target.global_position) - hook_grip_offset
 				hook_phase = HookPhase.GRIP
 				hook_elapsed = 0.0
 			elif hook_distance_left <= 0.0:
@@ -333,12 +396,21 @@ func _advance_hook(delta: float) -> void:
 			var fraction := lerpf(smoothstep(0.0, 1.0, progress), progress, 0.12)
 			var release_tip := _hook_drop_position() - hook_grip_offset
 			hook_tip = hook_retract_start.lerp(release_tip, fraction)
-			hook_target.position = hook_tip + hook_grip_offset
+			var destination := hook_tip + hook_grip_offset
+			var molecule := hook_target.get_parent() as WaterProjectile
+			if molecule != null:
+				molecule.position = molecule.bounded_position(destination - hook_target.position, arena_size)
+				hook_tip = molecule.position + hook_target.position - hook_grip_offset
+			else:
+				hook_target.position = destination
 			if hook_elapsed >= HOOK_PULL_TIME:
 				var direction := hook_retract_start.direction_to(release_tip)
 				if direction.is_zero_approx():
 					direction = -hook_direction
-				if hook_target is Atom:
+				if molecule != null:
+					molecule.direction = direction
+					molecule.speed = HOOK_RELEASE_SPEED
+				elif hook_target is Atom:
 					var atom := hook_target as Atom
 					atom.velocity = direction * HOOK_RELEASE_SPEED
 					atom.suction_phase = Atom.SuctionPhase.FREE
@@ -358,11 +430,16 @@ func _advance_hook(delta: float) -> void:
 func _find_hook_target(start: Vector2, end: Vector2) -> Node2D:
 	var nearest: Node2D
 	var nearest_distance := start.distance_to(end)
-	for particle: Node2D in free_atoms.values() + balls:
+	var particles: Array = free_atoms.values() + balls
+	for molecule in water_projectiles:
+		for atom in molecule.atoms:
+			if is_instance_valid(atom):
+				particles.append(atom)
+	for particle: Node2D in particles:
 		if particle is Atom and (particle as Atom).suction_cooldown > 0.0:
 			continue
 		var radius := hook_width + (Atom.RADIUS if particle is Atom else Ball.RADIUS)
-		var offset := particle.position - start
+		var offset := to_local(particle.global_position) - start
 		var along := offset.dot(hook_direction)
 		var side := offset.cross(hook_direction)
 		if absf(side) > radius:
@@ -378,6 +455,9 @@ func _hook_drop_position() -> Vector2:
 	var current_offset := hook_retract_start + hook_grip_offset - collector.position
 	var distance := clampf(current_offset.length(), 76.0, HOOK_DROP_DISTANCE)
 	var drop := collector.position + hook_direction * distance
+	var molecule := hook_target.get_parent() as WaterProjectile
+	if molecule != null:
+		return molecule.bounded_position(drop - hook_target.position, arena_size) + hook_target.position
 	var radius := Atom.RADIUS
 	if hook_target is Ball:
 		radius = Ball.RADIUS
@@ -445,9 +525,11 @@ func _physics_process(delta: float) -> void:
 		collector.advance_blink(delta)
 		_advance_hook(delta)
 		_advance_water_barrier(delta)
+		_advance_water_mission(delta)
 		_advance_free_atoms(delta, collector.position - previous_position)
 		_advance_shots(delta)
 		_advance_water_projectiles(delta)
+		_advance_water_bubbles(delta)
 		_advance_balls(delta)
 		if not active:
 			return
@@ -594,7 +676,7 @@ func _advance_shots(delta: float) -> void:
 			atom.suction_cooldown = ESCAPE_COOLDOWN
 			free_atoms[atom.atom_id] = atom
 
-func _launch_water(direction: Vector2) -> bool:
+func _water_ingredients() -> Array[int]:
 	var oxygen_index := -1
 	var hydrogen_indices: Array[int] = []
 	for index in cargo.size():
@@ -606,9 +688,15 @@ func _launch_water(direction: Vector2) -> bool:
 				if hydrogen_indices.size() < 2:
 					hydrogen_indices.append(index)
 	if oxygen_index < 0 or hydrogen_indices.size() < 2:
-		return false
+		return []
 	var indices: Array[int] = [oxygen_index]
 	indices.append_array(hydrogen_indices)
+	return indices
+
+func _launch_water(direction: Vector2, drift_speed := WaterProjectile.DRIFT_SPEED) -> bool:
+	var indices := _water_ingredients()
+	if indices.is_empty():
+		return false
 	var particles: Array[Atom] = []
 	for index in indices:
 		particles.append(collector.bag.take_atom(cargo[index].id))
@@ -617,20 +705,72 @@ func _launch_water(direction: Vector2) -> bool:
 	for index in indices:
 		_remove_cargo_at(index)
 	var molecule := WaterProjectile.new()
-	var padding := Vector2.ONE * WaterProjectile.BUBBLE_RADIUS
-	molecule.position = (collector.position + direction * (Collector.RADIUS + WaterProjectile.BUBBLE_RADIUS)).clamp(padding, arena_size - padding)
+	molecule.position = molecule.bounded_position(collector.position + direction * (Collector.RADIUS + WaterProjectile.CLEARANCE), arena_size)
+	molecule.drift_speed = drift_speed
 	molecule.z_index = 2
 	add_child(molecule)
 	molecule.launch(particles, direction, SHOT_SPEED)
 	water_projectiles.append(molecule)
-	cargo_changed.emit(cargo.duplicate(true), capacity)
+	_publish_cargo()
 	return true
 
+func _advance_water_mission(delta: float) -> void:
+	if is_instance_valid(water_mission):
+		water_mission.advance(delta)
+		if water_mission.greet(collector.position):
+			water_quest_started = true
+			water_quest_accepted.emit()
+
 func _advance_water_projectiles(delta: float) -> void:
+	var held_molecule := hook_target.get_parent() as WaterProjectile if is_instance_valid(hook_target) else null
 	for molecule in water_projectiles.duplicate():
-		molecule.advance(delta, arena_size)
+		molecule.advance(delta, arena_size, molecule == held_molecule)
+		if is_instance_valid(water_mission) and water_mission.can_deliver() and molecule.break_in < 0.0:
+			var distance := WaterMission.RECEIVER_RADIUS + Atom.RADIUS
+			if _impact_fraction(molecule.previous_position - water_mission.receiver, molecule.motion, distance) <= 1.0:
+				if molecule == held_molecule:
+					_stow_hook()
+				water_projectiles.erase(molecule)
+				molecule.hide()
+				molecule.queue_free()
+				water_mission.complete()
+				water_rifle_unlocked = true
+				water_rifle_earned.emit()
+				continue
 		if molecule.break_in == 0.0:
 			_shatter_water_bonds(molecule, molecule.position, [0, 1])
+
+func _advance_water_bubbles(delta: float) -> void:
+	for index in range(water_bubbles.size() - 1, -1, -1):
+		var bubble := water_bubbles[index]
+		bubble.advance(delta, arena_size)
+		if bubble.remaining <= 0.0:
+			water_bubbles.remove_at(index)
+			bubble.hide()
+			bubble.queue_free()
+
+func _bubble_hit(ball_index: int, motion: Vector2) -> bool:
+	var ball := balls[ball_index]
+	var target := -1
+	var earliest := INF
+	for index in water_bubbles.size():
+		var bubble := water_bubbles[index]
+		var start := bubble.position - bubble.motion
+		var time := _impact_fraction(ball.position - start, motion - bubble.motion, Bubble.RADIUS + Ball.RADIUS)
+		if time <= 1.0 and time < earliest:
+			earliest = time
+			target = index
+	if target < 0:
+		return false
+	var bubble: Bubble = water_bubbles.pop_at(target)
+	var pop := WaterImpact.new()
+	pop.position = bubble.position - bubble.motion * (1.0 - earliest)
+	pop.pop_radius = Bubble.RADIUS
+	add_child(pop)
+	bubble.hide()
+	bubble.queue_free()
+	_remove_ball_at(ball_index)
+	return true
 
 func _water_hit(ball_index: int, motion: Vector2, delta: float) -> bool:
 	var ball := balls[ball_index]
@@ -646,15 +786,6 @@ func _water_hit(ball_index: int, motion: Vector2, delta: float) -> bool:
 	var center := target.previous_position.lerp(target.position, hit.time)
 	var atom_index: int = hit.index
 	match hit.kind:
-		"bubble":
-			target.bubble_ready_in = WaterProjectile.BUBBLE_RECHARGE
-			target.queue_redraw()
-			var pop := WaterImpact.new()
-			pop.position = center
-			pop.pop_radius = WaterProjectile.BUBBLE_RADIUS
-			add_child(pop)
-			_remove_ball_at(ball_index)
-			return true
 		"atom":
 			var atom := target.atoms[atom_index]
 			target.atoms[atom_index] = null
@@ -701,6 +832,8 @@ func _shatter_water_bonds(molecule: WaterProjectile, center: Vector2, indices: A
 		molecule.queue_redraw()
 
 func _resolve_atom_gamma_impact(atom: Atom, atom_center: Vector2, ball_index: int, hit_time: float) -> void:
+	if atom == hook_target:
+		_stow_hook()
 	var ball := balls[ball_index]
 	var after_barrier := atom.barrier_deflected or ball.barrier_deflected
 	var duration := BARRIER_IMPACT_DURATION if after_barrier else AtomImpact.DURATION
@@ -796,7 +929,7 @@ func _advance_balls(delta: float) -> void:
 		if ball == hook_target:
 			continue
 		var motion := _gamma_motion(ball, delta)
-		if _water_hit(index, motion, delta):
+		if _bubble_hit(index, motion) or _water_hit(index, motion, delta):
 			continue
 		ball.position += motion
 		var hit_bag := ball.global_position.distance_squared_to(collector.bag.global_position) <= (Bag.RADIUS + Ball.RADIUS) ** 2
@@ -905,7 +1038,7 @@ func _advance_bag(delta: float) -> void:
 				_remove_cargo_at(index)
 				break
 	collector.suction_enabled = true
-	cargo_changed.emit(cargo.duplicate(true), capacity)
+	_publish_cargo()
 
 func collect_atom(id: int) -> bool:
 	if not active or cargo.size() >= capacity or not free_atoms.has(id):
@@ -923,7 +1056,7 @@ func collect_atom(id: int) -> bool:
 	collector.bag.insert_atom(atom)
 	if cargo.size() == capacity:
 		collector.suction_enabled = false
-	cargo_changed.emit(cargo.duplicate(true), capacity)
+	_publish_cargo()
 	return true
 
 func clear_cargo() -> void:
@@ -931,7 +1064,7 @@ func clear_cargo() -> void:
 	ammo_index = 0
 	collector.bag.clear_contents()
 	collector.suction_enabled = true
-	cargo_changed.emit(cargo.duplicate(true), capacity)
+	_publish_cargo()
 
 func finish_collection() -> void:
 	if not active or cargo.is_empty():

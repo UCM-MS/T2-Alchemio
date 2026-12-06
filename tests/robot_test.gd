@@ -31,7 +31,7 @@ func run() -> void:
 			button.pressed.emit()
 			break
 	var garage = game.garage
-	check(garage.visible and garage.cards.get_child_count() == Abilities.MODULES.size() and not garage.next_button.visible, "The pause shortcut opens the garage with all ability cards")
+	check(garage.visible and garage.tiles.keys() == ["hydrogen", "oxygen", "water", "hydrogen_peroxide"] and not garage.next_button.visible, "The garage shows only the four H/O abilities")
 	await process_frame
 	var first_page: Array = garage.cards.get_children().filter(func(card): return card.visible)
 	check(first_page.has(garage.cards.get_node("hydrogen_peroxide")), "Peroxide has its own garage card")
@@ -39,11 +39,7 @@ func run() -> void:
 	check(garage.detail_name.text == "Odrazový impulz" and garage.tiles.hydrogen_peroxide.icon.locked, "Peroxide displays its barrier ability behind a discovery lock")
 	garage.cards.get_node("water").pressed.emit()
 	check(garage.detail_name.text == "Vodná bublina", "Water displays the bubble projectile")
-	check(garage.page_count > 1 and not garage.next_cards.disabled, "Overflow makes another page available")
-	garage.next_cards.pressed.emit()
-	check(not first_page[0].visible and garage.cards.get_child(-1).visible, "The right arrow exposes cards that did not fit")
-	garage.previous_cards.pressed.emit()
-	check(first_page[0].visible and not garage.cards.get_child(-1).visible, "The left arrow returns to the first cards")
+	check(garage.weapon_buttons.size() == 2 and garage.weapon_buttons.water_rifle.disabled and garage.weapon_slot_label.text == "Obyčajná puška", "The separate weapon slot starts with the atom rifle and shows a locked water rifle")
 	var drag := {"garage": garage, "id": "H"}
 	check(arena.controls_blocked and not garage._can_drop_module(Vector2.ZERO, drag), "The garage pauses collection and rejects an atom")
 	drag.id = "hydrogen"
