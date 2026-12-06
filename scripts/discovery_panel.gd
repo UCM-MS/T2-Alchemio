@@ -1,7 +1,10 @@
 extends AcceptDialog
 
+signal entry_selected(id: String)
+
 const UI = preload("res://scripts/workspace_ui.gd")
 const Catalog = preload("res://scripts/catalog.gd")
+const Abilities = preload("res://scripts/robot_abilities.gd")
 const POLYOXIDE_CARD := "polyoxide_collection"
 
 var research: RefCounted
@@ -164,6 +167,7 @@ func _entry(item: Dictionary, is_element: bool) -> void:
 func _select_entry(item: Dictionary, is_element: bool) -> void:
 	current_id = item.id
 	_display(item, is_element)
+	entry_selected.emit(current_id)
 
 func _display(item: Dictionary, is_element: bool, first := false) -> void:
 	selected = item.id
@@ -201,6 +205,12 @@ func _display(item: Dictionary, is_element: bool, first := false) -> void:
 	for value in [metadata, description]:
 		var label := UI.label(info, value, 16)
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	if not is_element and item.id in Abilities.GARAGE_MODULES:
+		var hint := "Garáž · %s\nSchopnosť nasadíš potiahnutím karty do slotu." % Abilities.MODULES[item.id].name
+		if item.id == "water":
+			hint += "\nObjav H₂O sprístupní pri zbere úlohu Pomôž robotovi."
+		var garage_hint := UI.label(info, hint, 15, UI.MINT)
+		garage_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 func _badge(parent: Control, symbol: String, diameter: int, rare: bool) -> void:
 	var badge := UI.badge(parent, symbol, diameter)

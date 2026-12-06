@@ -2,16 +2,19 @@ extends Control
 
 signal blocking_changed(blocked: bool)
 signal laboratory_requested(oxygen_portions: int)
+signal garage_requested
 signal completed
 signal skip_requested
 
 const UI = preload("res://scripts/workspace_ui.gd")
 const TutorialContent = preload("res://scripts/tutorial_content.gd")
+const Abilities = preload("res://scripts/robot_abilities.gd")
 
 enum Step {
-	INACTIVE, INTRO, COLLECT_FIRST, COLLECT_REST, HANDOFF, BOARD_INTRO,
+	INACTIVE, INTRO, COLLECT_FIRST, FIRE_ATOM, COLLECT_AFTER_SHOT, COLLECT_REST, HANDOFF, BOARD_INTRO,
 	INSPECT_OXYGEN, INSPECT_LAYERS, BUILD_OXYGEN, EXTRA_BOND, REPAIR, PACK, ASSEMBLY_DONE,
-	LAB_INTRO, LAB_LOAD, LAB_HEAT, LAB_REACTION, LAB_PRODUCT, FINISHED
+	COLLECTION_CARD, CLOSE_COLLECTION, LAB_LOAD, LAB_HEAT, LAB_REACTION, LAB_PRODUCT,
+	GARAGE, FINISHED, FIELD_ABILITY, FIELD_DONE
 }
 
 var step := Step.INACTIVE
@@ -38,11 +41,7 @@ func _ready() -> void:
 	theme = UI.theme()
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	objective = UI.panel(self, UI.PANEL, 11, 12)
-	objective.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	objective.offset_left = -331
-	objective.offset_right = 331
-	objective.offset_top = -76
-	objective.offset_bottom = -27
+	_place_objective()
 	objective.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var objective_row := UI.row(objective, 12)
 	objective_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -85,13 +84,16 @@ func _ready() -> void:
 func _add_skip_button(parent: Control) -> Button:
 	var button := UI.button(parent, "Preskočiť cvičenie")
 	button.flat = true
-	button.tooltip_text = "Začať bežný zber"
+	button.tooltip_text = "Pokračovať bez sprievodcu"
 	button.pressed.connect(skip_requested.emit)
 	return button
 
 func start_collection(map: Node2D) -> void:
 	arena = map
+	arena.atom_fired.connect(_practice_shot_fired)
+	arena.atom_shot_landed.connect(func(): collection_changed(arena.cargo.size()))
 	assembly = null
+	_place_objective()
 	step = Step.INTRO
 	_show_prompt("Pohyb a vrecko", "Pohybuj sa šípkami alebo WASD. Podrž pravé tlačidlo myši, aby vysávač išiel ku kurzoru. Vpravo hore vidíš obsah vrecka.", _show_collection_goal)
 
@@ -99,6 +101,8 @@ func stop() -> void:
 	step = Step.INACTIVE
 	arena = null
 	assembly = null
+	if is_instance_valid(laboratory):
+		laboratory.collection_hint.hide()
 	laboratory = null
 	next_action = Callable()
 	prompt.hide()
@@ -108,12 +112,27 @@ func stop() -> void:
 func is_blocking() -> bool:
 	return prompt.visible
 
+func blocks_laboratory() -> bool:
+	return is_blocking() or step in [Step.COLLECTION_CARD, Step.CLOSE_COLLECTION]
+
+func can_finish_collection() -> bool:
+	return step == Step.HANDOFF and not is_blocking() and arena.cargo.size() == TutorialContent.OXYGEN_ATOMS
+
 func collection_changed(count: int) -> void:
-	if step == Step.COLLECT_FIRST and count >= 2:
+	if is_blocking():
+		return
+	if step == Step.COLLECT_FIRST and count == 1:
+		step = Step.FIRE_ATOM
+		_show_prompt("Prvý výstrel", "Puška používa atómy z vrecka. Vpravo vidíš vybrané strelivo. Pri bežnom zbere prepínaš druhy kolieskom myši. Namier na voľné miesto a klikni ľavým tlačidlom.", func():
+			arena.tutorial_shooting_enabled = true
+			_show_objective("Namier na voľné miesto a vystreľ O ľavým tlačidlom.")
+		)
+	elif step == Step.COLLECT_AFTER_SHOT and count >= 2 and arena.shots.is_empty():
 		step = Step.COLLECT_REST
 		arena.spawn_tutorial_gamma_particle()
-		_show_prompt("Pozor na gama časticu", "Vyhni sa fialovej vlne. Ak gama častica trafí vrecko, roztrhne ho. Atómy, ktoré uniknú, znova nazbieraj.", func():
+		_show_prompt("Pozor na gama časticu", "Vyhni sa fialovej vlne. Ak gama častica trafí vrecko, roztrhne ho. Atómy, ktoré uniknú, znova nazbieraj. Pri bežnom zbere môžeš gama časticu zneškodniť výstrelom atómu.", func():
 			_show_objective("Vyhni sa gama častici a nazbieraj zvyšný kyslík.")
+			collection_changed(arena.cargo.size())
 		)
 	elif step == Step.COLLECT_REST and count == TutorialContent.OXYGEN_ATOMS:
 		step = Step.HANDOFF
@@ -123,10 +142,15 @@ func collection_changed(count: int) -> void:
 	elif step == Step.HANDOFF:
 		_show_objective("Klikni na K skladaniu vpravo dole." if count == TutorialContent.OXYGEN_ATOMS else "Nazbieraj uniknuté atómy, aby si mohol pokračovať.")
 
+func _practice_shot_fired() -> void:
+	arena.tutorial_shooting_enabled = false
+	step = Step.COLLECT_AFTER_SHOT
+	_show_objective("Vystrelený O sa zastaví na mape. Znova naplň vrecko tromi O.")
+
 func _show_collection_goal() -> void:
 	_show_prompt("Nazbieraj tri atómy kyslíka", "Nasmeruj oranžový otvor vysávača na blízky atóm O. Zozbieraj všetky tri atómy.", func():
 		step = Step.COLLECT_FIRST
-		_show_objective("Nazbieraj 3 O oranžovým otvorom vysávača.")
+		_show_objective("Nazbieraj prvý O oranžovým otvorom vysávača.")
 	)
 
 func start_assembly(panel: Control) -> void:
@@ -232,13 +256,28 @@ func finish_assembly(oxygen_portions: int) -> void:
 
 func start_laboratory(lab: Control) -> void:
 	laboratory = lab
-	step = Step.LAB_INTRO
+	step = Step.COLLECTION_CARD
 	atmosphere_explained = false
 	laboratory.sample_changed.connect(_lab_sample_changed)
 	laboratory.burner_changed.connect(_lab_burner_changed)
 	laboratory.reaction_started.connect(_lab_reaction_started)
 	laboratory.reaction_finished.connect(_lab_reaction_finished)
 	laboratory.product_collected.connect(_lab_product_collected)
+	_show_prompt("O₂ v kolekcii", "Zostavením dvojitej väzby si objavil molekulu O₂. V kolekcii ju nájdeš medzi látkami. Prvok O má vlastnú kartu v skupine Prvky.", func():
+		laboratory.collection_hint.show()
+		_show_objective("Otvor Kolekciu cez ikonu knihy a vyber O₂ v skupine Látky.")
+	)
+
+func collection_entry_selected(id: String) -> void:
+	if step == Step.COLLECTION_CARD and id == TutorialContent.OXYGEN_ID:
+		step = Step.CLOSE_COLLECTION
+		_show_objective("Zatvor Kolekciu tlačidlom Späť do hry.")
+
+func collection_visibility_changed(open: bool) -> void:
+	if step == Step.COLLECTION_CARD:
+		laboratory.collection_hint.visible = not open and not is_blocking()
+	if open or step != Step.CLOSE_COLLECTION:
+		return
 	_show_prompt("Prvý pokus v laboratóriu", "Vľavo je zásoba O₂ a cvičná polica s Mg. Uprostred pripravíš vzorku, vpravo ovládaš horák a odoberáš produkt.", func():
 		step = Step.LAB_LOAD
 		_lab_sample_changed()
@@ -278,14 +317,67 @@ func _lab_reaction_finished() -> void:
 	)
 
 func _lab_product_collected() -> void:
+	step = Step.GARAGE
+	_show_garage_prompt()
+
+func _show_garage_prompt() -> void:
+	_show_prompt("Schopnosť Blink", "Objav O₂ odomkol Blink. V garáži potiahni kartu O₂ do slotu schopnosti. Robot má jeden slot, takže nová karta nahradí predošlú.", func():
+		_place_objective(true)
+		_show_objective("Potiahni kartu O₂ do Slotu schopnosti.")
+		garage_requested.emit()
+	, false, "Otvoriť garáž")
+
+func module_changed(id: String) -> void:
+	if step == Step.GARAGE:
+		_show_objective("Blink je nasadený. Vráť sa tlačidlom ← Laboratórium." if id == TutorialContent.OXYGEN_ID else "Potiahni kartu O₂ do Slotu schopnosti.")
+	elif step == Step.FIELD_ABILITY:
+		_show_field_objective(id)
+
+func garage_closed(id: String) -> void:
+	if step != Step.GARAGE:
+		return
+	if id != TutorialContent.OXYGEN_ID:
+		_show_garage_prompt()
+		return
 	step = Step.FINISHED
-	_show_prompt("Cvičenie dokončené", "Pripravil si vzorku, spustil reakciu a odobral produkt. Teraz začne bežný zber vodíka a kyslíka.", func(): completed.emit(), false, "Začať zber")
+	_show_prompt("Prvý zber s Blinkom", "Teraz môžeš zbierať vodík aj kyslík. Namier kurzorom a stlač medzerník. Blink presunie robota tým smerom. Kruh pri ikone ukazuje, kedy sa dá schopnosť použiť znova.", func(): completed.emit(), false, "Začať zber")
+
+func start_field(map: Node2D) -> void:
+	arena = map
+	arena.ability_activated.connect(_field_ability_used)
+	step = Step.FIELD_ABILITY
+	_place_objective(true)
+	_show_field_objective(arena.robot_module)
+
+func _show_field_objective(id: String) -> void:
+	var ability: Dictionary = Abilities.MODULES.get(id, {})
+	_show_objective("Namier na mape a použi %s medzerníkom." % ability.name if not ability.is_empty() else "V Menu → Robot nasaď schopnosť a použi ju medzerníkom.")
+
+func _field_ability_used(_id: String) -> void:
+	if step != Step.FIELD_ABILITY:
+		return
+	step = Step.FIELD_DONE
+	_show_prompt("Srdcia a oprava vrecka", "Gama častice postupne pribúdajú a zrýchľujú. Zásah robota stojí jedno srdce. Zelený kríž ho obnoví a modré vrecko opraví trhliny. Po strate všetkých sŕdc môžeš začať nový zber.", stop, false, "Pokračovať v zbere")
+
+func _place_objective(at_top := false) -> void:
+	if step == Step.GARAGE:
+		objective.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+		objective.offset_left = -690
+		objective.offset_right = -56
+		objective.offset_top = 16
+		objective.offset_bottom = 65
+		return
+	objective.set_anchors_preset(Control.PRESET_CENTER_TOP if at_top else Control.PRESET_CENTER_BOTTOM)
+	objective.offset_left = -331
+	objective.offset_right = 331
+	objective.offset_top = 16 if at_top else -76
+	objective.offset_bottom = 65 if at_top else -27
 
 func _show_prompt(title: String, message: String, action: Callable, show_atom := false, button_label := "Ďalej") -> void:
 	prompt_title.text = title
 	prompt_text.text = message
 	next_button.text = button_label
-	skip_button.visible = step != Step.FINISHED
+	skip_button.visible = step not in [Step.FINISHED, Step.FIELD_DONE]
 	next_action = action
 	prompt_atom.visible = show_atom
 	if show_atom:

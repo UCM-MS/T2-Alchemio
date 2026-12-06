@@ -2,6 +2,7 @@ extends RefCounted
 
 const COOLDOWN := 5.0
 const HOOK_COOLDOWN := 2.5
+const GARAGE_MODULES := ["hydrogen", "oxygen", "water", "hydrogen_peroxide"]
 const MODULES := {
 	"hydrogen": {"name": "Hák", "mode": "hook", "reach": 340.0, "width": 17.0, "description": "Pritiahne atóm, molekulu alebo gama časticu. K voľnému atómu sa potom priblíž nasávacím otvorom."},
 	"oxygen": {"name": "Blink", "mode": "blink", "reach": 205.0, "description": "Okamžite presunie robota smerom ku kurzoru."},

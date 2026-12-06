@@ -35,7 +35,16 @@ func run() -> void:
 	arena._advance_balls(1000.0)
 	check(arena.balls.is_empty(), "No gamma particle can spawn from the normal timer")
 	arena.collect_atom(0)
-	check(arena.balls.is_empty(), "One atom does not trigger a gamma particle")
+	check(arena.balls.is_empty() and guide.prompt_title.text == "Prvý výstrel", "The first oxygen starts shooting practice before gamma appears")
+	await next(guide)
+	var target := root.get_visible_rect().get_center() + Vector2.UP * 200.0
+	click_point(target)
+	check(arena.shots.size() == 1 and arena.cargo.is_empty() and arena.balls.is_empty(), "A map click fires the collected atom with the real rifle")
+	for tick in 25:
+		arena._advance_shots(0.1)
+	check(arena.free_atoms.has(0) and arena.shots.is_empty(), "The practice shot returns to the map as a collectible atom")
+	arena.free_atoms[0].suction_cooldown = 0.0
+	arena.collect_atom(0)
 	arena.collect_atom(1)
 	check(arena.balls.size() == 1 and arena.controls_blocked and guide.prompt_title.text.contains("gama časticu"), "Second atom spawns a gamma particle and stops play for the warning")
 	await capture("gamma-particle")
@@ -111,6 +120,28 @@ func run() -> void:
 	var lab = game.tutorial_laboratory
 	lab.set_process(false)
 	check(lab.visible and not game.laboratory.visible and lab.inventory.stock == {"oxygen": 1, "Mg": 2, "magnesium_oxide": 0}, "Laboratory receives O2 from assembly and two Mg on a dedicated shelf")
+	check(game.research.researched.has("oxygen") and game.inventory.stock.oxygen == 0, "Tutorial assembly discovers O2 without granting extra stock")
+	check(not lab.collection_hint.visible, "The collection highlight stays hidden while the opening prompt is active")
+	await next(guide)
+	var collection = game.laboratory.discovery
+	var book: Button = lab.find_child("CollectionButton", true, false)
+	check(lab.collection_hint.is_visible_in_tree() and lab.collection_hint.get_parent() == book, "The guide highlights the actual collection button")
+	click(book)
+	await process_frame
+	check(collection.visible and collection.selected_buttons.has("oxygen"), "The discovered O2 appears in the shared collection")
+	check(not lab.collection_hint.visible, "Opening the collection hides the book highlight")
+	click(collection.get_ok_button())
+	await process_frame
+	check(lab.collection_hint.is_visible_in_tree(), "Closing the collection before viewing O2 restores the highlight")
+	click(book)
+	await process_frame
+	click(collection.selected_buttons["O"])
+	check(guide.step == guide.Step.COLLECTION_CARD, "Selecting the element O does not satisfy the O2 lesson")
+	click(collection.selected_buttons.oxygen)
+	check(guide.step == guide.Step.CLOSE_COLLECTION, "Selecting the substance O2 completes the collection task")
+	click(collection.get_ok_button())
+	await process_frame
+	check(guide.prompt_title.text == "Prvý pokus v laboratóriu" and not lab.collection_hint.visible, "Viewing O2 clears the highlight and advances to the experiment")
 	await capture("lab-intro")
 	await next(guide)
 	drag_between(lab.oxygen_card, lab.apparatus.magnesium_target)
@@ -140,14 +171,37 @@ func run() -> void:
 	await capture("lab-product")
 	await next(guide)
 	click(lab.output_button)
-	check(lab.inventory.stock.magnesium_oxide == 2 and lab.inventory.outlets.is_empty() and guide.is_blocking(), "Taking the product completes the tutorial")
+	check(lab.inventory.stock.magnesium_oxide == 2 and lab.inventory.outlets.is_empty() and guide.is_blocking(), "Taking the product opens the garage lesson")
+	await next(guide)
+	var garage = game.garage
+	check(garage.visible and not garage.next_button.visible and not lab.visible, "The tutorial opens the real garage without a campaign shortcut")
+	click(garage.back_button)
+	check(guide.is_blocking() and guide.next_button.text == "Otvoriť garáž", "Returning with an empty slot leaves the lesson available")
+	await next(guide)
+	drag_between(garage.tiles.oxygen.button, garage.slot)
+	check(garage.slot_icon.module_id == "oxygen" and game.inventory.robot_module == "oxygen", "Dragging O2 into the slot equips Blink")
+	click(garage.back_button)
+	check(guide.is_blocking() and lab.visible and not garage.visible, "Returning with Blink prepares the player for regular collection")
 	await next(guide)
 	check(not game.tutorial_active and game.map_page.visible and game.collection_map.free_atoms.size() == 48, "Tutorial leads into the normal H/O campaign")
-	check(game.tutorial_laboratory == null and game.research.researched.is_empty() and not game.inventory.stock.has("magnesium_oxide"), "The practice shelf and its products do not enter the campaign")
+	check(game.tutorial_laboratory == null and game.research.researched == {"oxygen": true} and not game.inventory.stock.has("magnesium_oxide"), "Only the earned discovery carries over from the practice laboratory")
+	check(guide.objective.visible and guide.objective_text.text.contains("Blink"), "The field reminds the player to use Blink")
+	arena = game.collection_map
+	arena.set_physics_process(false)
+	var origin: Vector2 = arena.collector.position
+	mouse_motion(root.get_visible_rect().get_center() + Vector2.RIGHT * 220.0, Vector2.ZERO)
+	var space := InputEventKey.new()
+	space.keycode = KEY_SPACE
+	space.physical_keycode = KEY_SPACE
+	space.pressed = true
+	root.push_input(space, true)
+	check(arena.ability_cooldown > 0.0 and arena.collector.position.distance_to(origin) > 200.0 and guide.is_blocking(), "Space activates Blink and opens the survival lesson")
+	await next(guide)
+	check(not guide.is_blocking() and not guide.objective.visible and not arena.controls_blocked, "Closing the last lesson resumes the same collection")
 	game.queue_free()
 	await process_frame
 	game = new_main("res://scenes/main.tscn")
-	check(not game.tutorial_active and game.map_page.visible, "Continuing after the tutorial starts on the normal map")
+	check(not game.tutorial_active and game.map_page.visible and game.research.researched.has("oxygen") and game.inventory.robot_module == "oxygen", "Continuing restores O2 and the equipped module on the normal map")
 	game._request_new_game()
 	game.reset_confirmation.get_ok_button().pressed.emit()
 	check(game.tutorial_active and game.tutorial.is_blocking(), "New game from pause also restarts the tutorial")
@@ -165,6 +219,7 @@ func run() -> void:
 	await next(guide)
 	await next(guide)
 	game.collection_map.collect_atom(0)
+	await next(guide)
 	click(guide.objective_skip_button)
 	check(not game.tutorial_active and not guide.objective.visible and game.collection_map.cargo.is_empty(), "Skipping from the active lesson starts with an empty campaign collection")
 	check(game.research.researched.is_empty() and game.inventory.stock.values().all(func(count): return count == 0), "Skipping does not grant tutorial materials or discoveries")
@@ -175,7 +230,7 @@ func run() -> void:
 	for message in failures:
 		push_error(message)
 	if failures.is_empty():
-		print("TUTORIAL PASS: collection, assembly, laboratory, campaign, skip from prompt and active lesson, reload")
+		print("TUTORIAL PASS: aiming and shooting, collection, assembly, O2 discovery, laboratory, garage, Blink, survival, skip and reload")
 	quit(0 if failures.is_empty() else 1)
 
 func new_main(path: String):

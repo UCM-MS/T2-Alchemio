@@ -139,7 +139,10 @@ func _ready() -> void:
 	finish_button.offset_right = -28
 	finish_button.offset_top = -78
 	finish_button.offset_bottom = -28
-	finish_button.pressed.connect(func(): collection_map.finish_collection())
+	finish_button.pressed.connect(func():
+		if not tutorial_active or tutorial.can_finish_collection():
+			collection_map.finish_collection()
+	)
 	UI.primary(finish_button)
 	_build_preview(screen)
 	laboratory = LabScene.instantiate()
@@ -174,9 +177,14 @@ func _ready() -> void:
 	tutorial = Tutorial.new()
 	tutorial.blocking_changed.connect(_tutorial_blocking_changed)
 	tutorial.laboratory_requested.connect(_open_tutorial_laboratory)
-	tutorial.completed.connect(_finish_tutorial)
+	tutorial.completed.connect(_finish_tutorial.bind(true))
 	tutorial.skip_requested.connect(_finish_tutorial)
+	tutorial.garage_requested.connect(_open_garage)
 	tutorial_layer.add_child(tutorial)
+	laboratory.discovery.entry_selected.connect(tutorial.collection_entry_selected)
+	laboratory.discovery.visibility_changed.connect(func():
+		tutorial.collection_visibility_changed(laboratory.discovery.visible)
+	)
 	laboratory.discovery.visibility_changed.connect(_sync_collection_controls)
 	map_help.visibility_changed.connect(_sync_collection_controls)
 	var garage_layer := CanvasLayer.new()
@@ -251,7 +259,10 @@ func _open_garage() -> void:
 	garage_origin.hide()
 	pause_menu.set_process_input(false)
 	discovery_notice.timer.paused = true
+	garage.get_parent().layer = 24 if tutorial.step == Tutorial.Step.GARAGE and not tutorial.is_blocking() else 27
 	garage.show_for(inventory, research, back_text, from_lab and not laboratory.experiment.is_running())
+	if not tutorial.is_blocking():
+		tutorial.module_changed(inventory.robot_module)
 	_sync_collection_controls()
 
 func _close_garage() -> void:
@@ -265,20 +276,26 @@ func _close_garage() -> void:
 	pause_menu.set_process_input(true)
 	discovery_notice.timer.paused = laboratory.discovery.visible
 	_sync_collection_controls()
+	tutorial.garage_closed(inventory.robot_module)
 
 func _robot_module_changed() -> void:
 	collection_map.robot_module = inventory.robot_module
 	collection_map.robot_weapon = inventory.robot_weapon
 	laboratory.refresh()
-	_save_progress()
+	if not tutorial.is_blocking():
+		tutorial.module_changed(inventory.robot_module)
+	if not tutorial_active:
+		_save_progress()
 
 func _sync_collection_controls() -> void:
 	collection_map.controls_blocked = garage.visible or tutorial.is_blocking() or laboratory.discovery.visible or map_help.visible
 
-func _tutorial_blocking_changed(blocked: bool) -> void:
+func _tutorial_blocking_changed(_blocked: bool) -> void:
 	_sync_collection_controls()
 	if is_instance_valid(tutorial_laboratory):
-		tutorial_laboratory.blocked_by_guide = blocked
+		tutorial_laboratory.blocked_by_guide = tutorial.blocks_laboratory()
+	if tutorial_active and map_page.visible:
+		finish_button.disabled = not tutorial.can_finish_collection()
 
 func _open_menu() -> void:
 	pause_menu.open()
@@ -319,11 +336,15 @@ func _build_map_controls(help_button: Button) -> void:
 func _show_map_help() -> void:
 	var movement := "Vysávač ovládaš pomocou WASD alebo šípok. Podrž pravé tlačidlo myši, aby sa pohyboval ku kurzoru. Predný otvor nasáva atómy do vrecka."
 	var hazard := "Gama častica môže vrecko roztrhnúť. Atómy, ktoré uniknú cez trhlinu, môžeš znova nazbierať."
-	if not tutorial_active:
-		movement += "\nKolieskom vyber dostupný typ atómu a ľavým klikom vystreľ. Ak prijmeš úlohu Pomôž robotovi, vo vodnej stanici ľavým klikom pošleš 2 H a 1 O ako vodu."
-		hazard += " Pri zásahu robota odoberie srdce. Zelený kríž obnoví srdce a modré vrecko opraví poškodené vrecko. Gama častice postupne pribúdajú a zrýchľujú."
-	var goal := "Nazbieraj tri atómy O. Potom klikni na K skladaniu." if tutorial_active else "Naraz unesieš %d atómov. Keď máš potrebné atómy, klikni na K skladaniu." % collection_map.capacity
-	map_help.open("Zber atómov", "\n\n".join([movement, hazard, goal]))
+	var shooting := "Kolieskom vyber typ atómu z vrecka a ľavým klikom vystreľ. Vystrelený atóm môže zneškodniť gama časticu. Ak ju minie, zastaví sa na mape a môžeš ho znova nazbierať."
+	if tutorial_active:
+		map_help.open("Zber atómov", "\n\n".join([movement, shooting, hazard, "Riaď sa cieľom cvičenia. Keď máš tri O, klikni na K skladaniu."]))
+		return
+	hazard += " Zásah robota stojí jedno srdce. Zelený kríž obnoví srdce a modré vrecko opraví trhliny. Gama častice postupne pribúdajú a zrýchľujú."
+	var gear := "V Menu → Robot potiahni odomknutú schopnosť do slotu. Použi ju medzerníkom. Kruh okolo ikony ukazuje čas do ďalšieho použitia."
+	var water := "Po objavení H₂O sa pri značke ? priblíž k robotovi. Nazbieraj 2 H a 1 O. V kruhu Vodná stanica klikni ľavým tlačidlom a voda poletí k robotovi. Ak ju rozbije gama častica, môžeš poslať ďalšiu. Po doručení v garáži klikni na kartu Vodná puška. Každý výstrel spotrebuje 2 H a 1 O z vrecka."
+	var goal := "Naraz unesieš %d atómov. Keď máš potrebné atómy, klikni na K skladaniu." % collection_map.capacity
+	map_help.open("Zber atómov", "\n\n".join([movement, shooting, hazard, gear, water, goal]))
 
 func _request_new_game() -> void:
 	reset_confirmation.popup_centered(Vector2i(540, 180))
@@ -421,6 +442,7 @@ func _discover_products(products: Dictionary, checkpoint := true) -> void:
 			discovery_notice.enqueue("Nová látka objavená!\n%s · %s\nPridaná do kolekcie." % [substance.display_formula,substance.name], substance.id)
 			if substance.id == "water" and is_instance_valid(collection_map.water_mission):
 				collection_map.water_mission.reveal()
+				_update_water_mission_label()
 	if changed and checkpoint:
 		laboratory.refresh()
 		_save_progress()
@@ -444,6 +466,7 @@ func _assembly_completed(result: Dictionary) -> void:
 
 func _open_tutorial_laboratory(oxygen_portions: int) -> void:
 	preview_page.hide()
+	research.discover(TutorialContent.OXYGEN_ID)
 	tutorial_laboratory = TutorialLaboratory.new()
 	tutorial_laboratory.oxygen_portions = oxygen_portions
 	tutorial_laboratory.theme = UI.theme()
@@ -453,15 +476,19 @@ func _open_tutorial_laboratory(oxygen_portions: int) -> void:
 	tutorial_laboratory.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	tutorial.start_laboratory(tutorial_laboratory)
 
-func _finish_tutorial() -> void:
+func _finish_tutorial(practice_blink := false) -> void:
+	tutorial.stop()
 	if not tutorial_active:
 		return
+	if garage.visible:
+		_close_garage()
 	if get_viewport().gui_is_dragging():
 		get_viewport().gui_cancel_drag()
 	tutorial_active = false
 	save_service.entry_stage = "collection"
-	tutorial.stop()
 	_start_new_collection()
+	if practice_blink:
+		tutorial.start_field(collection_map)
 
 func _new_collection() -> void:
 	if garage.visible and garage_origin == laboratory and not laboratory.experiment.is_running():
@@ -499,6 +526,7 @@ func _start_new_collection() -> void:
 func _start_collection_map(remaining := 0.0, cooldown_total := Abilities.COOLDOWN) -> void:
 	health_status.visible = not tutorial_active
 	ammo_selector.visible = not tutorial_active
+	ability_icon.get_parent().visible = not tutorial_active
 	collection_map = MapScene.instantiate()
 	collection_map.ammo_selected.connect(func(index: int): ammo_selector.update_ammo(collection_map.ammo_types, index))
 	collection_map.robot_module = inventory.robot_module
@@ -522,7 +550,7 @@ func _start_collection_map(remaining := 0.0, cooldown_total := Abilities.COOLDOW
 func _unlock_water_rifle() -> void:
 	inventory.water_rifle_unlocked = true
 	_update_water_mission_label()
-	_show_water_toast("Úloha splnená\nVodná puška odomknutá")
+	_show_water_toast("Vodná puška odomknutá\nNasaď ju kliknutím v Menu → Robot.")
 	_save_progress()
 
 func _accept_water_quest() -> void:
@@ -532,8 +560,18 @@ func _accept_water_quest() -> void:
 	_save_progress()
 
 func _update_water_mission_label() -> void:
-	water_mission_label.visible = not tutorial_active and inventory.water_quest_started and not inventory.water_rifle_unlocked
-	water_mission_label.text = "Pomôž robotovi\nPošli mu vodu zo stanice."
+	var mission = collection_map.water_mission
+	water_mission_label.visible = is_instance_valid(mission) and mission.available and not mission.delivered
+	if not water_mission_label.visible:
+		return
+	if not mission.quest_started:
+		water_mission_label.text = "Pri značke ? sa priblíž k robotovi."
+		return
+	var counts := {"H": 0, "O": 0}
+	for atom in collection_map.cargo:
+		if counts.has(atom.element):
+			counts[atom.element] += 1
+	water_mission_label.text = "Pomôž robotovi\nVoda zo stanice: 2 H + 1 O (%d/2 H, %d/1 O).\nV kruhu H₂O klikni ľavým tlačidlom." % [mini(counts.H, 2), mini(counts.O, 1)]
 
 func _build_water_quest_hud() -> void:
 	water_quest_marker = UI.label(map_page, "", 30, Color("f6c563"), true)
@@ -545,8 +583,8 @@ func _build_water_quest_hud() -> void:
 	water_quest_toast = UI.panel(map_page, UI.PANEL, 12, 12)
 	water_quest_toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	water_quest_toast.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	water_quest_toast.offset_left = -158
-	water_quest_toast.offset_right = 158
+	water_quest_toast.offset_left = -205
+	water_quest_toast.offset_right = 205
 	water_quest_toast.offset_top = 126
 	water_quest_toast_label = UI.label(water_quest_toast, "", 17, Color("f6c563"), true)
 	water_quest_toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -554,7 +592,7 @@ func _build_water_quest_hud() -> void:
 
 func _show_water_toast(message: String) -> void:
 	water_quest_toast_label.text = message
-	water_toast_left = 4.0
+	water_toast_left = 6.0
 	water_quest_toast.show()
 
 func _update_water_marker() -> void:
@@ -596,6 +634,7 @@ func _build_collection_over() -> void:
 	collection_over.hide()
 
 func _show_collection_over() -> void:
+	tutorial.stop()
 	finish_button.disabled = true
 	map_help.hide()
 	collection_over.show()
@@ -610,10 +649,13 @@ func _update_cargo(atoms: Array[Dictionary], capacity: int) -> void:
 		parts.append("%s %d" % [symbol, counts.get(symbol, 0)])
 	cargo_label.text = "Vrecko   %s  ·  %d / %d" % ["  ".join(parts), atoms.size(), capacity]
 	if tutorial_active:
-		finish_button.disabled = atoms.size() < capacity
+		if not atoms.is_empty():
+			ammo_selector.show()
 		if tutorial:
 			tutorial.collection_changed(atoms.size())
+		finish_button.disabled = not is_instance_valid(tutorial) or not tutorial.can_finish_collection()
 		return
+	_update_water_mission_label()
 	finish_button.disabled = atoms.is_empty()
 
 func _show_handoff(atoms: Array[Dictionary]) -> void:
@@ -625,6 +667,7 @@ func _show_handoff(atoms: Array[Dictionary]) -> void:
 	if tutorial_active:
 		tutorial.start_assembly(preview_page)
 	else:
+		tutorial.stop()
 		save_service.entry_stage = ""
 
 func add_label(parent: Node, text: String, size: int, color := Color("edf3fc")) -> Label:

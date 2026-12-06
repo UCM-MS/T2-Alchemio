@@ -27,21 +27,26 @@ Webový balík sa distribuuje samostatne. Ak máš iba zdrojové súbory z repoz
 
 Tlačidlom **Preskočiť cvičenie** môžeš kedykoľvek začať bežný zber. Pri ďalšom spustení budeš pokračovať v hre.
 
-V cvičení nazbieraš tri atómy kyslíka. Naučíš sa ovládať vysávač, vyhnúť sa gama častici a preskúmať elektrónové vrstvy. Zostavíš O₂, presunieš ho do inventára a tretie O necháš na ploche. V cvičnom laboratóriu presunieš O₂ do atmosféry, dve porcie horčíka z police na stojan a modelovým ohrevom spustíš reakciu **2 Mg + O₂ → 2 MgO**. Po odobratí produktu začne bežný zber vodíka a kyslíka. Ak z hry odídeš počas cvičenia, pri pokračovaní sa cvičenie spustí od začiatku.
+V cvičení si vyskúšaš vysávač aj výstrel atómom a naučíš sa vyhnúť gama častici. Preskúmaš elektrónové vrstvy, z dvoch O zostavíš O₂ a nájdeš ho v **Kolekcii** medzi látkami. V cvičnom laboratóriu použiješ O₂ a horčík na modelovú reakciu **2 Mg + O₂ → 2 MgO**. Po odobratí produktu potiahneš kartu O₂ do slotu schopnosti v garáži a pri prvom bežnom zbere vyskúšaš **Blink** stlačením medzerníka. O₂ zostane objavený a Blink nasadený. Ak odídeš pred začiatkom bežného zberu, cvičenie sa pri pokračovaní spustí od začiatku.
 
 Skús si ako prvú molekulu poskladať **vodu (H₂O)** a priviesť ju v laboratóriu do varu.
 
-1. **Zozbieraj atómy.** Po mape sa pohybuj klávesmi **WASD**, **šípkami** alebo podrž **ľavé tlačidlo myši** a veď zberač kurzorom. Dotkni sa dvoch atómov vodíka (**H**) a jedného atómu kyslíka (**O**). Unesieš najviac 12 atómov. Tyčky, ktoré na mape držia skupinu pokope, slúžia len na prenášanie. Keď máš potrebné atómy, klikni na **K skladaniu**.
+1. **Zozbieraj atómy.** Po mape sa pohybuj klávesmi **WASD**, **šípkami** alebo podrž **pravé tlačidlo myši** a veď zberač kurzorom. Nasávacím otvorom zachyť dva atómy vodíka (**H**) a jeden atóm kyslíka (**O**). Unesieš najviac 12 atómov. Keď máš potrebné atómy, klikni na **K skladaniu**.
 2. **Vytvor dve väzby.** Atómy rozmiestni ťahaním **ľavým tlačidlom**. Podrž **pravé tlačidlo** na prvom H, potiahni kurzor na O a tlačidlo pusť. Rovnako spoj druhý H s tým istým O. Hra rozpozná model H–O–H, zvýrazní ho zelenou farbou a vodu hneď pridá do zbierky **Kolekcia**.
 3. **Získaj porciu vody.** **Ľavým tlačidlom** potiahni vodu z plochy do **Inventára**. Uložiť môžeš aj samostatný atóm. Pri pokuse uložiť nerozpoznanú zostavu sa zobrazí upozornenie a zostava ostane na ploche. Tlačidlom **Do laboratória** prenesieš obsah inventára. Ak na ploche ostali atómy či molekuly, hra si pred ich zahodením vypýta potvrdenie.
 4. **Pozoruj var.** V laboratóriu vyber **Kvapaliny → Kadička** a pridaj porciu vody do prístroja. Zvoľ **Nahriať**. Pri tlaku 1 atm začne čistá voda v modeli vrieť približne pri 100 °C. Stlač **Ochladiť** a sleduj, kedy var prestane. Cez **Vrátiť obsah** vrátiš vzorku do zásoby.
 
 Pri ďalšom zbere skús spojiť dva atómy O dvojitou väzbou: potiahni medzi nimi pravým tlačidlom dvakrát. Po prvom úspešnom **spaľovaní vodíka** a prvej **elektrolýze vody** sa pri ďalšom zbere objaví aj uhlík (C).
 
+Po objavení vody nasleduj na mape značku **?** a priblíž sa k čakajúcemu robotovi. Nazbieraj **2 H a 1 O**, vojdi do kruhu **Vodná stanica** pri značke **!** a klikni ľavým tlačidlom. Po doručení vody môžeš v garáži kliknutím nasadiť **Vodnú pušku**. Na mape spotrebuje rovnakú trojicu atómov na každý výstrel.
+
 | Čo chceš urobiť | Ako na to |
 | --- | --- |
 | Zmeniť násobnosť väzby | Zopakuj ťah **pravým tlačidlom** medzi spojenými atómami. |
 | Odstrániť väzbu | Klikni **ľavým tlačidlom** na čiaru medzi atómami a stlač **Delete** alebo **Odstrániť väzbu**. |
+| Vystreliť atóm | Vyber atóm z vrecka **kolieskom myši**, namier a klikni **ľavým tlačidlom**. |
+| Použiť schopnosť | V **Menu → Robot** potiahni odomknutú kartu do slotu. Na mape použi **medzerník** a sleduj obnovu pri ikone. |
+| Obnoviť srdce alebo opraviť vrecko | Prejdi cez **zelený kríž** alebo **modré vrecko**. |
 | Zahodiť porciu v laboratóriu | Potiahni kartu zo zásoby na **Zahodiť 1 porciu**. |
 | Prečítať si o látke | Otvor **Kolekcia** a vyber objavenú látku. |
 | Začať ďalší zber | V laboratóriu zvoľ **Do garáže**. Odomknutú schopnosť môžeš potiahnuť do jediného slotu robota. Tlačidlom **Nový zber** otvoríš novú mapu. Obsah prístroja sa vráti do zásoby. |

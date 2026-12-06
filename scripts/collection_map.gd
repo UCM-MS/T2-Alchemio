@@ -4,6 +4,9 @@ signal collection_finished(atoms: Array[Dictionary])
 signal health_changed(lives: int)
 signal robot_destroyed
 signal ammo_selected(index: int)
+signal atom_fired
+signal atom_shot_landed
+signal ability_activated(id: String)
 signal water_rifle_earned
 signal water_quest_accepted
 const Catalog = preload("res://scripts/catalog.gd")
@@ -78,6 +81,7 @@ var ammo_types: Array[Dictionary] = []
 var shots: Array[AtomShot] = []
 var available_elements: Array[String] = ["H", "O"]
 var tutorial_mode := false
+var tutorial_shooting_enabled := false
 var arena_size := WORLD_SIZE
 var balls: Array[Ball] = []
 var pickups: Array[Pickup] = []
@@ -220,7 +224,7 @@ func handle_map_input(event: InputEvent) -> void:
 		following_mouse = event.pressed and not event.canceled
 		pointer_position = event.position
 		return
-	if tutorial_mode or not event.pressed or event.canceled or cargo.is_empty():
+	if (tutorial_mode and not tutorial_shooting_enabled) or not event.pressed or event.canceled or cargo.is_empty():
 		return
 	match event.button_index:
 		MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN:
@@ -238,7 +242,7 @@ func _input(event: InputEvent) -> void:
 		following_mouse = false
 
 func fire_selected_atom() -> bool:
-	if not active or controls_blocked or tutorial_mode or cargo.is_empty():
+	if not active or controls_blocked or (tutorial_mode and not tutorial_shooting_enabled) or cargo.is_empty():
 		return false
 	var forward := Vector2.from_angle(collector.heading)
 	if is_instance_valid(water_mission) and water_mission.can_supply(collector.position):
@@ -266,6 +270,7 @@ func fire_selected_atom() -> bool:
 	shots.append(shot)
 	_remove_cargo_at(index)
 	_publish_cargo()
+	atom_fired.emit()
 	return true
 
 func _remove_cargo_at(index: int) -> void:
@@ -361,6 +366,7 @@ func activate_ability() -> bool:
 			shield_left = ability.get("shield", 0.0)
 			collector.shielded = shield_left > 0.0
 	_refresh_ability_effects()
+	ability_activated.emit(robot_module)
 	return true
 
 func _advance_hook(delta: float) -> void:
@@ -675,6 +681,7 @@ func _advance_shots(delta: float) -> void:
 			atom.z_index = 0
 			atom.suction_cooldown = ESCAPE_COOLDOWN
 			free_atoms[atom.atom_id] = atom
+			atom_shot_landed.emit()
 
 func _water_ingredients() -> Array[int]:
 	var oxygen_index := -1

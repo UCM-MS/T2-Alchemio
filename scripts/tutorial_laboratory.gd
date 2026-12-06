@@ -28,6 +28,7 @@ var burner: Button
 var heat_bar: ProgressBar
 var status: Label
 var output_button: Button
+var collection_hint: Control
 
 func _ready() -> void:
 	inventory.stock = {Content.OXYGEN_ID: oxygen_portions, Content.MAGNESIUM_ID: 2, Content.MAGNESIUM_OXIDE_ID: 0}
@@ -35,6 +36,7 @@ func _ready() -> void:
 	var actions := UI.game_actions(page)
 	actions.menu.pressed.connect(menu_requested.emit)
 	actions.collection.pressed.connect(collection_requested.emit)
+	_build_collection_hint(actions.collection)
 	var help := HelpDialog.new()
 	add_child(help)
 	actions.help.pressed.connect(func():
@@ -89,6 +91,25 @@ func _ready() -> void:
 		reaction_finished.emit()
 	)
 	_refresh()
+
+func _build_collection_hint(button: Button) -> void:
+	collection_hint = Control.new()
+	collection_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	button.add_child(collection_hint)
+	collection_hint.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	collection_hint.resized.connect(collection_hint.queue_redraw)
+	collection_hint.draw.connect(_draw_collection_hint)
+	var caption := UI.label(collection_hint, "Kolekcia", 16, UI.MINT, true)
+	caption.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
+	caption.offset_left = 16
+	caption.offset_right = 16 + caption.get_combined_minimum_size().x
+	collection_hint.hide()
+
+func _draw_collection_hint() -> void:
+	var center := collection_hint.size * 0.5
+	collection_hint.draw_arc(center, minf(center.x, center.y) + 2.0, 0.0, TAU, 48, UI.MINT, 3.0, true)
+	var tip := Vector2(collection_hint.size.x + 6.0, center.y)
+	collection_hint.draw_colored_polygon(PackedVector2Array([tip, tip + Vector2(7, -5), tip + Vector2(7, 5)]), UI.MINT)
 
 func _reagent(parent: Control, id: String, formula: String, title: String) -> ReagentCard:
 	var card := ReagentCard.new()

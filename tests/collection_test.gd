@@ -409,22 +409,26 @@ func check_water_mission(main: Control) -> void:
 	main._discover_products({"water": 1})
 	main._process(0.0)
 	check(arena.water_mission.available and main.water_quest_marker.visible and main.water_quest_marker.text == "?", "Discovering water reveals the station and an NPC question mark")
+	check(main.water_mission_label.visible and main.water_mission_label.text.contains("?"), "The guide explains how to meet the robot when water is discovered")
 	check(not arena.water_mission.can_supply(arena.water_mission.station), "The station waits until the player meets the robot")
 	arena.collector.position = arena.water_mission.receiver
 	arena._advance_water_mission(0.1)
 	main._process(0.0)
 	check(main.inventory.water_quest_started and main.water_quest_marker.text == "!" and main.water_quest_toast.visible, "Approaching the robot starts the quest and marks the water station")
+	check(main.water_mission_label.text.contains("0/2 H, 0/1 O"), "The station lesson displays the required ingredients")
 	arena.collector.position = arena.water_mission.station
 	check(not arena.fire_selected_atom(), "Station water requires three atoms")
 	for id in [11, 12, 14]:
 		arena.free_atoms[id].suction_cooldown = 0.0
 		arena.collect_atom(id)
+	check(main.water_mission_label.text.contains("2/2 H, 1/1 O"), "The station lesson updates as ingredients are collected")
 	check(arena.fire_selected_atom() and arena.cargo.is_empty() and arena.water_projectiles.size() == 1, "The station launches a molecule using two H and one O")
 	for i in 120:
 		arena._advance_water_projectiles(0.2)
 	check(arena.water_mission.delivered and main.inventory.water_rifle_unlocked and arena.water_projectiles.is_empty(), "The intact water shot crosses the map and revives the robot")
 	main._process(0.0)
 	check(arena.water_mission.waiting_robot.visible and arena.water_mission.speech_left > 0.0 and not main.water_quest_marker.visible, "The robot thanks the player and the quest marker disappears")
+	check(not main.water_mission_label.visible and main.water_quest_toast_label.text.contains("Menu → Robot"), "Delivery replaces station instructions with the rifle equipment hint")
 	check(not arena.water_mission.can_supply(arena.water_mission.station), "The station closes after the delivery")
 	arena._advance_water_mission(3.2)
 	check(arena.water_mission.waiting_robot.position != arena.water_mission.receiver and arena.water_mission.waiting_robot.visible, "The revived robot walks away after thanking the player")

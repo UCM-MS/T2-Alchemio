@@ -11,7 +11,6 @@ const AbilityIcon = preload("res://scripts/ability_icon.gd")
 const Collector = preload("res://scripts/collector.gd")
 const Inventory = preload("res://scripts/inventory.gd")
 const WeaponIcon = preload("res://scripts/weapon_icon.gd")
-const VISIBLE_MODULES := ["hydrogen", "oxygen", "water", "hydrogen_peroxide"]
 const CARD_SIZE := Vector2(94, 98)
 const CARD_GAP := 8
 
@@ -189,7 +188,7 @@ func show_for(stock: RefCounted, progress: RefCounted, back_text: String, can_st
 	next_button.visible = can_start_collection
 	if tiles.is_empty():
 		for item in research.catalog.substances:
-			if item.id in VISIBLE_MODULES:
+			if item.id in Abilities.GARAGE_MODULES:
 				_add_card(item)
 	_show_details(inventory.robot_module)
 	_refresh()
