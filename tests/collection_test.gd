@@ -336,10 +336,10 @@ func check_survival(main: Control, arena: Node2D) -> void:
 	ball.velocity = Vector2.RIGHT * 100.0
 	arena.collection_time = 9.95
 	arena._physics_process(0.1)
-	check(is_equal_approx(arena.ball_speed_multiplier, 1.08) and absf(atom.position.x - 230.0) < 0.001 and absf(ball.position.x - 330.8) < 0.001, "After ten seconds gamma particles move faster and free atoms keep their original speed")
-	arena.collection_time = 19.95
+	check(is_equal_approx(arena.ball_speed_multiplier, 1.0) and absf(atom.position.x - 230.0) < 0.001 and absf(ball.position.x - 330.0) < 0.001, "Regular collection keeps the original particle speeds")
+	arena.collection_time = 239.95
 	arena._physics_process(0.1)
-	check(is_equal_approx(arena.ball_speed_multiplier, 1.16), "Gamma particles speed up again after twenty seconds")
+	check(is_equal_approx(arena.ball_speed_multiplier, 1.0), "Long runs without a boss do not speed gamma up")
 
 	var ball_count: int = arena.balls.size()
 	arena.collection_time = 0.0
@@ -665,15 +665,16 @@ func check_boss(main: Control) -> void:
 	if not is_instance_valid(boss):
 		return
 	arena.ball_spawn_in = 10000.0
-	arena.ball_speed_multiplier = 1.0
+	check(is_equal_approx(arena.ball_speed_multiplier, 1.0), "The boss fight starts at the initial gamma speed")
+	check_hooked_boss(arena)
 	arena.collector.position = boss.position - Vector2(245, 0)
 	arena.collector.aim_at(boss.position)
 	var fired: Array[int] = []
 	boss.fire_side.connect(func(side: int): fired.append(side))
-	boss._advance_attack(4.99, arena.collector.position)
-	check(boss.attack_side == -1, "The boss waits five seconds before targeting")
+	boss._advance_attack(5.99, arena.collector.position)
+	check(boss.attack_phase == boss.AttackPhase.IDLE, "The boss waits six seconds before targeting")
 	boss._advance_attack(0.02, arena.collector.position)
-	check(boss.turn_left > PI and fired.is_empty(), "A full-speed boss starts with a complete revolution")
+	check(boss.turn_left > 6.0 and boss.angular_velocity > 0.0 and boss.angular_velocity < 0.1 and fired.is_empty(), "The boss starts the full turn by accelerating gently")
 	var volley_start: int = arena.balls.size()
 	var volleys: Array[int] = []
 	var last_ball_count := [volley_start]
@@ -681,13 +682,44 @@ func check_boss(main: Control) -> void:
 		volleys.append(arena.balls.size() - last_ball_count[0])
 		last_ball_count[0] = arena.balls.size()
 	)
-	for i in 2000:
+	for i in 35:
 		boss._advance_attack(0.02, arena.collector.position)
-		if fired.size() == 6:
+	var initial_rate: float = boss.angular_velocity
+	var player_dodge: Vector2 = arena.collector.position + Vector2(0, 40)
+	boss._advance_attack(0.02, player_dodge)
+	check(boss.spin_direction < 0.0 and boss.angular_velocity > 0.0 and boss.angular_velocity < initial_rate, "A lateral dodge starts braking instead of snapping to the opposite direction")
+	for i in 35:
+		boss._advance_attack(0.02, player_dodge)
+	check(boss.angular_velocity < 0.0 and fired.is_empty(), "The same dodge smoothly reverses the ring once")
+	for i in 500:
+		boss._advance_attack(0.02, player_dodge)
+		if boss.attack_phase == boss.AttackPhase.FOLLOW_UP_TURN:
 			break
-	check(fired == [0, 1, 1, 2, 0, 2] and arena.balls.size() == volley_start + 12, "The 1–2–3 cannon groups fire twelve gamma in the repeating pattern")
-	check(volleys == [1, 2, 2, 3, 1, 3], "Each cannon fires exactly one gamma per volley")
-	check(boss.recoil[0][0] > 0.0 and boss.recoil[2][2] > 0.0, "Firing starts the spring animation")
+	check(boss.attack_phase == boss.AttackPhase.FOLLOW_UP_TURN and fired.is_empty(), "The boss finishes the first revolution before firing")
+	for side in 3:
+		var offset: float = boss.side_offset(side)
+		check(boss._first_aligned_side(offset + 0.1, 0.12) == side, "Each group can be the first to align clockwise")
+		check(boss._first_aligned_side(offset - 0.1, -0.12) == side, "Each group can be the first to align counterclockwise")
+	for i in 500:
+		boss._advance_attack(0.02, player_dodge)
+		if not fired.is_empty():
+			break
+	check(fired.size() == 1 and volleys[0] == fired[0] + 1 and arena.balls.size() == volley_start + volleys[0], "The first group aligned in the second rotation fires one gamma per cannon")
+	if not fired.is_empty():
+		var aim_error := absf(angle_difference(boss.side_direction(fired[0]).angle(), boss.position.angle_to_point(player_dodge)))
+		check(aim_error < 0.1 and boss.recoil[fired[0]][0] > 0.0, "The fired group is facing the player and recoils")
+	var first_shot: int = arena.balls.size()
+	arena._fire_boss_side(2)
+	for barrel in 3:
+		var gamma: Ball = arena.balls[first_shot + barrel]
+		var heading: Vector2 = boss.position.direction_to(gamma.position)
+		check(gamma.velocity.normalized().is_equal_approx(heading), "Each cannon fires outward along its own barrel instead of converging on the player")
+	arena.boss_fight_time = 9.95
+	arena._advance_boss(0.1)
+	check(is_equal_approx(arena.ball_speed_multiplier, 1.08), "Gamma speed rises after ten seconds of the encounter")
+	arena.boss_fight_time = 99.95
+	arena._advance_boss(0.1)
+	check(is_equal_approx(arena.ball_speed_multiplier, 1.5), "Gamma speed caps at 1.5× during the encounter")
 	while not arena.balls.is_empty():
 		arena._remove_ball_at(0)
 	arena.clear_cargo()
@@ -698,18 +730,38 @@ func check_boss(main: Control) -> void:
 	arena._advance_shots(0.45)
 	check(boss.hp == 999, "An atom removes one HP")
 	arena.robot_weapon = "water_rifle"
+	var previous_rust: float = boss.rust_fraction()
 	for i in 10:
 		load_boss_round(arena, 101 + i * 3, [0, 0, 1])
 		check(arena.fire_selected_atom(), "A water round can be fired at the boss")
 		arena._advance_water_projectiles(0.25)
 		check(boss.hp == 999 - 3 * (i + 1), "Each water round removes three HP")
 		check(is_equal_approx(boss.speed_fraction(), 1.0 - 0.1 * (i + 1)), "Rifle water removes exactly 10 percentage points of speed")
-		if i == 2:
-			boss.attack_side = -1
+		if i < 9:
+			boss.attack_phase = boss.AttackPhase.IDLE
+			boss.next_attack = 100.0
+			boss.advance(0.2, boss.position, arena.arena_size)
+			check(boss.rust_fraction() > previous_rust and boss.rust_fraction() < 1.0, "Each water hit grows rust during combat")
+			previous_rust = boss.rust_fraction()
+		if i in [4, 5]:
 			boss.next_attack = 0.0
 			boss._advance_attack(0.001, arena.collector.position)
-			check(is_zero_approx(boss.turn_left), "At 70% speed the boss aims without making a full turn")
+			if i == 4:
+				for tick in 300:
+					boss._advance_attack(0.02, arena.collector.position)
+				check(boss.turn_left > 0.0 and boss.attack_phase == boss.AttackPhase.FIRST_TURN, "A slowed turn continues after the normal attack interval expires")
+			else:
+				check(is_zero_approx(boss.turn_left) and boss.attack_phase == boss.AttackPhase.AIM, "Above 50% slowdown the boss aims without a full turn")
+				var first_slow_volley := fired.size()
+				for tick in 2400:
+					boss._advance_attack(0.02, arena.collector.position)
+					if fired.size() == first_slow_volley + 4:
+						break
+				check(fired.slice(first_slow_volley) == [0, 1, 2, 0], "Direct aiming cycles through cannon groups 1, 2, 3")
+				while not arena.balls.is_empty():
+					arena._remove_ball_at(0)
 	check(boss.wreck and main.boss_victory.visible and arena.controls_blocked and "C" in main.research.available_elements, "Full slowdown opens the victory card and unlocks carbon")
+	check(is_equal_approx(arena.ball_speed_multiplier, 1.1), "Gamma speed drops to 1.1× immediately after victory")
 	var wreck_at: Vector2 = boss.position
 	arena._physics_process(4.0)
 	check(boss.rust_elapsed == 4.0 and boss.rust_elapsed < boss.RUST_TIME, "Rust still animates after four seconds")
@@ -718,6 +770,7 @@ func check_boss(main: Control) -> void:
 	var resume: Button = main.boss_victory.find_child("ContinueAfterBoss", true, false)
 	resume.pressed.emit()
 	check(not main.boss_victory.visible and not arena.controls_blocked, "Continuing resumes the field")
+	check_hooked_boss(arena)
 	arena.collector.position = boss.position + Vector2(180, 0)
 	var previous: Vector2 = arena.collector.position
 	arena.collector.position = boss.position - Vector2(180, 0)
@@ -751,6 +804,45 @@ func check_boss(main: Control) -> void:
 	check(arena.collect_atom(48), "Carbon can be collected into the bag")
 	arena.finish_collection()
 	check(main.preview_page.visible and main.preview_page.board.graph.atoms[48].element == "C", "Collected carbon reaches the assembly graph")
+	main._start_new_collection()
+	check(main.collection_map.boss.wreck and is_equal_approx(main.collection_map.ball_speed_multiplier, 1.1), "Reopening the field after victory restores the 1.1× multiplier")
+
+func check_hooked_boss(arena: Node2D) -> void:
+	var boss = arena.boss
+	var origin: Vector2 = boss.position - Vector2(310, 0)
+	var boss_origin: Vector2 = boss.position
+	var robot_origin: Vector2 = arena.collector.position
+	var previous_module: String = arena.robot_module
+	var saved_positions := {}
+	for atom: Atom in arena.free_atoms.values():
+		if absf(atom.position.y - boss_origin.y) < 70.0:
+			saved_positions[atom] = atom.position
+			atom.position.y += 140.0
+	arena._advance_hook(2.0)
+	arena.collector.position = origin
+	arena.collector.aim_at(boss_origin)
+	arena.robot_module = "water"
+	arena.ability_cooldown = 0.0
+	check(arena.activate_ability(), "The player can cast the hook at the boss")
+	arena._advance_hook(0.8)
+	check(arena.hook_target == boss, "The hook catches the boss whether it is active or wrecked")
+	if arena.hook_target == boss:
+		arena._advance_hook(arena.HOOK_GRIP_TIME)
+		if not boss.wreck:
+			boss.position.y += 24.0
+		var anchor_position: Vector2 = boss.position
+		arena._advance_hook(arena.HOOK_PULL_TIME * 0.5)
+		check(arena.collector.position.x > origin.x and boss.position == anchor_position, "Retracting the hook pulls the robot instead of the boss")
+		check(is_equal_approx(arena.hook_tip.distance_to(boss.position), boss.RADIUS), "The hook tip tracks the boss hull")
+		arena._advance_hook(arena.HOOK_PULL_TIME * 0.5)
+		var distance: float = arena.collector.position.distance_to(boss.position)
+		check(arena.hook_target == null and distance > boss.RADIUS and distance < boss.RADIUS + 40.0, "The hook releases the robot outside the hull")
+	arena._advance_hook(2.0)
+	arena.collector.position = robot_origin
+	boss.position = boss_origin
+	arena.robot_module = previous_module
+	for atom: Atom in saved_positions:
+		atom.position = saved_positions[atom]
 
 func load_boss_round(arena: Node2D, first_id: int, elements: Array) -> void:
 	var catalog := Catalog.load_data()

@@ -493,7 +493,7 @@ func _show_map_help() -> void:
 	if tutorial_active:
 		map_help.open("Zber atómov", "\n\n".join([movement, shooting, hazard, "Riaď sa cieľom cvičenia. Keď máš tri O, klikni na K skladaniu."]))
 		return
-	hazard += " Zásah robota stojí jedno srdce. Zelený kríž obnoví srdce a modré vrecko opraví trhliny. Gama častice postupne pribúdajú a zrýchľujú."
+	hazard += " Zásah robota stojí jedno srdce. Zelený kríž obnoví srdce a modré vrecko opraví trhliny. Gama častice postupne pribúdajú. Zrýchľujú iba počas súboja s bossom."
 	var gear := "V Menu → Robot potiahni odomknutú schopnosť do slotu. Použi ju medzerníkom. Kruh okolo ikony ukazuje čas do ďalšieho použitia."
 	var water := "Po objavení H₂O sa pri značke ? priblíž k robotovi. Vystreľ dva H a jeden O do vnútorného kruhu vodnej stanice. Keď sa poskladajú, vojdi do stanice a ľavým klikom pošli hotovú vodu k robotovi. Ak ju rozbije gama častica, môžeš poslať ďalšiu. Po doručení v garáži potiahni kartu Vodná puška do slotu zbrane. Každý výstrel spotrebuje 2 H a 1 O z vrecka."
 	var goal := "Naraz unesieš %d atómov. Keď máš potrebné atómy, klikni na K skladaniu." % collection_map.capacity
