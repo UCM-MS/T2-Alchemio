@@ -369,7 +369,7 @@ func refresh() -> void:
 		row.row.visible = stock > 0
 		has_stock = has_stock or row.row.visible
 		row.label.text = "×%d" % stock
-		row.status.text = "Atóm" if id in research.available_elements else ("Objavené" if research.researched.has(id) else "")
+		row.status.text = "Atóm" if row.data.get("is_atom", false) or id in research.available_elements else ("Objavené" if research.researched.has(id) else "")
 		row.button.disabled = experiment.is_running() or stock == 0
 		var count: int = inventory.sample.get(id, 0)
 		var output: int = inventory.outlets.get(id, 0)

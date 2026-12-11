@@ -145,6 +145,12 @@ static func popup_confirmation(dialog: ConfirmationDialog) -> void:
 	dialog.popup_centered()
 	dialog.get_cancel_button().grab_focus()
 
+static func draw_icon_lock(canvas: CanvasItem, center: Vector2, radius: float) -> void:
+	canvas.draw_circle(center, radius, Color(0.02, 0.05, 0.09, 0.76), true, -1.0, true)
+	var lock_color := Color("e1e9f4")
+	canvas.draw_arc(center + Vector2(0, -2), 5, PI, TAU, 16, lock_color, 2, true)
+	canvas.draw_rect(Rect2(center + Vector2(-7, -2), Vector2(14, 11)), lock_color)
+
 static func column(parent: Control, gap: int) -> VBoxContainer:
 	var node := VBoxContainer.new()
 	node.add_theme_constant_override("separation", gap)
@@ -188,6 +194,8 @@ static func tint(symbol: String) -> Color:
 		"O", "O₂": return Color("#ff7474")
 		"C": return Color("#bac3cd")
 		"Mg", "MgO": return Color("#a6dfb0")
+		"S": return Color("#f0db83")
+		"Fe": return Color("#e6a680")
 	return MINT
 
 static func pigment(symbol: String) -> Color:
@@ -196,6 +204,8 @@ static func pigment(symbol: String) -> Color:
 		"O", "O₂": return Color("#542f39")
 		"C": return Color("#303c47")
 		"Mg", "MgO": return Color("#27423a")
+		"S": return Color("#484027")
+		"Fe": return Color("#483432")
 	return ACTIVE
 
 static func badge(parent: Control, symbol: String, diameter: int) -> Label:

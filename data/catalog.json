@@ -39,6 +39,11 @@
       "source": "https://www.ciaaw.org/abridged-atomic-weights.htm"
     }
   ],
+  "shop_offers": {
+    "Mg": {"name": "Horčík", "payment": "hydrogen", "price": 2},
+    "S": {"name": "Síra", "payment": "oxygen", "price": 2},
+    "Fe": {"name": "Železo", "payment": "hydrogen_peroxide", "price": 1}
+  },
   "substances": [
     {
       "id": "hydrogen",

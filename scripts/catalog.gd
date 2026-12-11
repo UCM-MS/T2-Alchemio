@@ -71,6 +71,8 @@ static func stock_items(catalog: Dictionary) -> Array:
 	for element in catalog.elements:
 		if element.symbol not in modeled:
 			items.append({"id": element.symbol, "name": element.name, "display_formula": element.symbol, "atoms": [element.symbol], "is_atom": true})
+	for symbol in catalog.shop_offers:
+		items.append({"id": symbol, "name": catalog.shop_offers[symbol].name, "display_formula": symbol, "atoms": [symbol], "is_atom": true})
 	return items
 
 static func unlocked_elements(progression: Dictionary, completed: Dictionary, legacy_carbon := false) -> Array[String]:

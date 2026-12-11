@@ -5,8 +5,15 @@ signal element_unlocked(id: String)
 var researched: Dictionary = {}
 var completed_experiments: Dictionary = {}
 var legacy_carbon_unlocked := false
+var boss_wreck := Vector2.INF
 var catalog := Catalog.load_data()
 var available_elements := Catalog.unlocked_elements(catalog.progression, completed_experiments)
+
+func record_boss_defeat(at: Vector2) -> void:
+	boss_wreck = at
+	if "C" not in available_elements:
+		available_elements.append("C")
+		element_unlocked.emit("C")
 
 func is_available(substance: Dictionary) -> bool:
 	for symbol in substance.atoms:

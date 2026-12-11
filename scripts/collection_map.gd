@@ -8,7 +8,10 @@ signal atom_fired
 signal atom_shot_landed
 signal ability_activated(id: String)
 signal water_rifle_earned
+signal cart_quest_accepted
+signal cart_delivery_changed
 signal water_quest_accepted
+signal boss_defeated(at: Vector2)
 const Catalog = preload("res://scripts/catalog.gd")
 const UI = preload("res://scripts/workspace_ui.gd")
 const Atom = preload("res://scripts/atom.gd")
@@ -22,6 +25,8 @@ const WaterBarrier = preload("res://scripts/water_barrier.gd")
 const WaterProjectile = preload("res://scripts/water_projectile.gd")
 const WaterImpact = preload("res://scripts/water_impact.gd")
 const WaterMission = preload("res://scripts/water_mission.gd")
+const CartMission = preload("res://scripts/cart_mission.gd")
+const GammaBoss = preload("res://scripts/gamma_boss.gd")
 const Bubble = preload("res://scripts/drifting_bubble.gd")
 const Inventory = preload("res://scripts/inventory.gd")
 const TutorialContent = preload("res://scripts/tutorial_content.gd")
@@ -62,6 +67,7 @@ class AtomShot:
 enum HookPhase { IDLE, CAST, GRIP, PULL, STOW }
 var collector: Collector
 var camera: Camera2D
+var starting_position := Vector2.INF
 var free_atoms: Dictionary = {}
 var cargo: Array[Dictionary] = []
 var capacity: int
@@ -102,7 +108,11 @@ var water_barrier: WaterBarrier
 var water_projectiles: Array[WaterProjectile] = []
 var water_bubbles: Array[Bubble] = []
 var water_mission: WaterMission
+var boss: GammaBoss
 var water_rifle_unlocked := false
+var cart_quest_started := false
+var cart_delivery := {"H": 0, "O": 0, "water": 0}
+var cart_mission: CartMission
 var water_recipe_known := false
 var water_quest_started := false
 var robot_weapon := Inventory.ATOM_RIFLE:
@@ -135,7 +145,10 @@ func _ready() -> void:
 	collector.set_water_cannon(robot_weapon == Inventory.WATER_RIFLE)
 	collector.name = "Collector"
 	collector.arena_size = arena_size
+	var padding := Vector2.ONE * Collector.EDGE_MARGIN
 	collector.position = arena_size / 2
+	if not tutorial_mode and starting_position.is_finite():
+		collector.position = starting_position.clamp(padding, arena_size - padding)
 	add_child(collector)
 	collector.z_index = 1
 	get_window().focus_exited.connect(func(): following_mouse = false)
@@ -152,14 +165,15 @@ func _ready() -> void:
 	if tutorial_mode:
 		_spawn_tutorial_atoms(data.elements)
 	else:
-		_spawn_regular_atoms(data.elements)
 		water_mission = WaterMission.new()
-		water_mission.station = Vector2(188, 192)
 		water_mission.receiver = arena_size - Vector2(190, 185)
+		var station_offset := Vector2(920, 361)
+		water_mission.station = water_mission.receiver - station_offset + station_offset.normalized() * (2.0 * WaterMission.STATION_RADIUS)
 		water_mission.available = water_recipe_known or water_rifle_unlocked
 		water_mission.quest_started = water_quest_started or water_rifle_unlocked
 		water_mission.delivered = water_rifle_unlocked
 		add_child(water_mission)
+		_spawn_regular_atoms(data.elements)
 		_add_pickup(Pickup.Kind.BAG, Vector2(-216, -94))
 		_add_pickup(Pickup.Kind.HEAL, Vector2(224, 118))
 	_publish_cargo()
@@ -186,31 +200,44 @@ func _spawn_tutorial_atoms(elements: Array) -> void:
 func _spawn_regular_atoms(elements: Array) -> void:
 	# Spawn in world coordinates, independently of the window and camera.
 	for i in 48:
-		var atom := Atom.new()
-		atom.configure(i, elements[i % 2])
-		atom.position = Vector2(220 + (i % 8) * 305, 200 + floori(i / 8.0) * 280)
-		# Lighter particles drift faster at the same temperature.
-		var speed := GAS_SPEED * randf_range(0.85, 1.15) / sqrt(atom.relative_mass)
-		atom.velocity = Vector2.from_angle(randf_range(0.0, TAU)) * speed
-		add_child(atom)
-		free_atoms[i] = atom
+		var at := Vector2(220 + (i % 8) * 305, 200 + floori(i / 8.0) * 280)
+		_spawn_drifting_atom(i, elements[i % 2], at)
 	# One nearby choice of each element; neither touches the starting collector.
-	free_atoms[0].position = collector.position + Vector2(110, -15)
-	free_atoms[1].position = collector.position + Vector2(-110, 15)
+	var padding := Vector2.ONE * Atom.RADIUS
+	free_atoms[0].position = (collector.position + Vector2(110, -15)).clamp(padding, arena_size - padding)
+	free_atoms[1].position = (collector.position + Vector2(-110, 15)).clamp(padding, arena_size - padding)
 	free_atoms[0].velocity = Vector2(0.16, -1.0).normalized() * free_atoms[0].velocity.length()
 	free_atoms[1].velocity = Vector2(-0.16, 1.0).normalized() * free_atoms[1].velocity.length()
+	if "C" in available_elements:
+		_spawn_carbon_atoms(elements)
+
+func unlock_field_carbon() -> void:
+	if "C" in available_elements:
+		return
+	available_elements.append("C")
+	_spawn_carbon_atoms(Catalog.load_data().elements)
+	_publish_cargo()
+
+func _spawn_carbon_atoms(elements: Array) -> void:
 	for element in elements:
-		if element.id != "C" or element.id not in available_elements:
+		if element.id != "C":
 			continue
-		var origin := Vector2(330, 325)
-		var first_id := free_atoms.size()
+		var padding := Vector2.ONE * Atom.RADIUS
 		for i in 24:
-			var atom := Atom.new()
-			atom.configure(first_id + i, element)
-			atom.position = origin + Vector2((i % 8) * 290, floori(i / 8.0) * 430)
-			add_child(atom)
-			free_atoms[first_id + i] = atom
-		free_atoms[first_id].position = collector.position + Vector2(0, 130)
+			var at := Vector2(330 + (i % 8) * 290, 325 + floori(i / 8.0) * 430)
+			_spawn_drifting_atom(48 + i, element, at)
+		free_atoms[48].position = (collector.position + Vector2(0, 130)).clamp(padding, arena_size - padding)
+		return
+
+func _spawn_drifting_atom(id: int, element: Dictionary, at: Vector2) -> void:
+	var atom := Atom.new()
+	atom.configure(id, element)
+	atom.position = at
+	# Lighter particles drift faster at the same temperature.
+	var speed := GAS_SPEED * randf_range(0.85, 1.15) / sqrt(atom.relative_mass)
+	atom.velocity = Vector2.from_angle(randf_range(0.0, TAU)) * speed
+	add_child(atom)
+	free_atoms[id] = atom
 
 func handle_map_input(event: InputEvent) -> void:
 	if not active or controls_blocked:
@@ -242,14 +269,14 @@ func _input(event: InputEvent) -> void:
 		following_mouse = false
 
 func fire_selected_atom() -> bool:
-	if not active or controls_blocked or (tutorial_mode and not tutorial_shooting_enabled) or cargo.is_empty():
+	if not active or controls_blocked or (tutorial_mode and not tutorial_shooting_enabled):
 		return false
-	var forward := Vector2.from_angle(collector.heading)
-	if is_instance_valid(water_mission) and water_mission.can_supply(collector.position):
-		var direction := collector.position.direction_to(water_mission.receiver)
-		return _launch_water(direction, STATION_WATER_SPEED)
+	if _send_prepared_water():
+		return true
+	if cargo.is_empty():
+		return false
 	if robot_weapon == Inventory.WATER_RIFLE:
-		return _launch_water(forward)
+		return _launch_water(Vector2.from_angle(collector.heading))
 	if ammo_types.is_empty():
 		return false
 	var symbol: String = ammo_types[ammo_index].element
@@ -361,6 +388,7 @@ func activate_ability() -> bool:
 			var origin := collector.position
 			var previous_bag_offset := collector.bag.position
 			collector.position += forward * float(ability.reach)
+			_block_collector_at_boss(origin)
 			collector.move_in_arena(Vector2.ZERO, 0.0)
 			collector.start_blink(origin, previous_bag_offset)
 			shield_left = ability.get("shield", 0.0)
@@ -507,6 +535,8 @@ func _refresh_ability_effects() -> void:
 
 func _physics_process(delta: float) -> void:
 	if not active or controls_blocked:
+		if active and is_instance_valid(boss) and boss.wreck:
+			boss.advance_rust(delta)
 		return
 	if not tutorial_mode:
 		collection_time += delta
@@ -526,15 +556,23 @@ func _physics_process(delta: float) -> void:
 		direction = ((target - collector.position) / (Collector.SPEED * delta * speed_multiplier)).limit_length()
 	var previous_position := collector.position
 	collector.move_in_arena(direction, delta * speed_multiplier)
+	if delta > 0.0:
+		_advance_boss(delta)
+	_block_collector_at_boss(previous_position)
 	collector.aim_at(get_global_mouse_position())
 	if delta > 0.0:
 		collector.advance_blink(delta)
 		_advance_hook(delta)
 		_advance_water_barrier(delta)
 		_advance_water_mission(delta)
+		_advance_cart_mission(delta)
 		_advance_free_atoms(delta, collector.position - previous_position)
 		_advance_shots(delta)
+		if controls_blocked:
+			return
 		_advance_water_projectiles(delta)
+		if controls_blocked:
+			return
 		_advance_water_bubbles(delta)
 		_advance_balls(delta)
 		if not active:
@@ -591,6 +629,7 @@ func _advance_free_atoms(delta: float, robot_motion: Vector2 = Vector2.ZERO) -> 
 	for atom: Atom in free_atoms.values():
 		if atom == hook_target:
 			continue
+		var previous := atom.position
 		atom.suction_cooldown = maxf(0.0, atom.suction_cooldown - delta)
 		var airflow := Vector2.ZERO if atom.suction_cooldown > 0.0 else collector.suction_velocity(atom.position)
 		if atom.needs_suction_approach:
@@ -616,8 +655,9 @@ func _advance_free_atoms(delta: float, robot_motion: Vector2 = Vector2.ZERO) -> 
 					free_atoms.erase(atom.atom_id)
 					continue
 			atom.position = end
-			if atom.suction_phase == Atom.SuctionPhase.FREE and not atom.needs_suction_approach and atom.element_id not in ["H", "O"]:
+			if atom.suction_phase == Atom.SuctionPhase.FREE and not atom.needs_suction_approach and atom.element_id not in ["H", "O", "C"]:
 				atom.velocity = atom.velocity.move_toward(Vector2.ZERO, 155.0 * delta)
+		_bounce_free_atom_from_boss(atom, previous)
 		_reflect_at_walls(atom)
 	collector.advance_suction_particles(delta, suction_sources)
 
@@ -669,6 +709,27 @@ func _advance_shots(delta: float) -> void:
 			stop = start + (velocity + atom.velocity) * (travel_time * 0.5)
 		var end := stop.clamp(padding, arena_size - padding)
 		var hit := _shot_target(start, end, delta)
+		var boss_time := _boss_impact(start, end - start, Atom.RADIUS)
+		var max_time := minf(hit.get("time", 1.0), boss_time)
+		if _attach_station_shot(atom, start, end - start, max_time):
+			shots.remove_at(index)
+			continue
+		if _deliver_to_cart(atom.element_id, start, end - start, max_time):
+			shots.remove_at(index)
+			atom.hide()
+			atom.queue_free()
+			continue
+		if boss_time <= 1.0 and boss_time <= hit.get("time", 1.0):
+			if boss.wreck:
+				atom.position = end
+				_bounce_free_atom_from_boss(atom, start)
+				shot.direction = atom.velocity.normalized()
+			else:
+				boss.receive_hit(1)
+				shots.remove_at(index)
+				atom.hide()
+				atom.queue_free()
+			continue
 		if not hit.is_empty():
 			_resolve_atom_gamma_impact(atom, start.lerp(end, hit.time), hit.index, delta * hit.time)
 			shots.remove_at(index)
@@ -682,6 +743,29 @@ func _advance_shots(delta: float) -> void:
 			atom.suction_cooldown = ESCAPE_COOLDOWN
 			free_atoms[atom.atom_id] = atom
 			atom_shot_landed.emit()
+
+func _attach_station_shot(atom: Atom, start: Vector2, motion: Vector2, max_time: float) -> bool:
+	if not is_instance_valid(water_mission):
+		return false
+	var slot := water_mission.ingredient_slot(atom.element_id)
+	if slot < 0 or _impact_fraction(start - water_mission.station, motion, WaterMission.INTAKE_RADIUS) > max_time:
+		return false
+	water_mission.attach_atom(atom, slot)
+	return true
+
+func _send_prepared_water() -> bool:
+	if not is_instance_valid(water_mission) or not water_mission.has_prepared_water():
+		return false
+	if collector.position.distance_squared_to(water_mission.station) > WaterMission.STATION_RADIUS ** 2:
+		return false
+	var molecule := water_mission.prepared_water
+	if is_instance_valid(hook_target) and hook_target.get_parent() == molecule:
+		return false
+	molecule.drift_speed = STATION_WATER_SPEED
+	molecule.speed = STATION_WATER_SPEED
+	water_mission.prepared_water = null
+	water_mission.queue_redraw()
+	return true
 
 func _water_ingredients() -> Array[int]:
 	var oxygen_index := -1
@@ -700,7 +784,7 @@ func _water_ingredients() -> Array[int]:
 	indices.append_array(hydrogen_indices)
 	return indices
 
-func _launch_water(direction: Vector2, drift_speed := WaterProjectile.DRIFT_SPEED) -> bool:
+func _launch_water(direction: Vector2) -> bool:
 	var indices := _water_ingredients()
 	if indices.is_empty():
 		return false
@@ -713,9 +797,9 @@ func _launch_water(direction: Vector2, drift_speed := WaterProjectile.DRIFT_SPEE
 		_remove_cargo_at(index)
 	var molecule := WaterProjectile.new()
 	molecule.position = molecule.bounded_position(collector.position + direction * (Collector.RADIUS + WaterProjectile.CLEARANCE), arena_size)
-	molecule.drift_speed = drift_speed
 	molecule.z_index = 2
 	add_child(molecule)
+	molecule.fired_by_rifle = true
 	molecule.launch(particles, direction, SHOT_SPEED)
 	water_projectiles.append(molecule)
 	_publish_cargo()
@@ -724,6 +808,18 @@ func _launch_water(direction: Vector2, drift_speed := WaterProjectile.DRIFT_SPEE
 func _advance_water_mission(delta: float) -> void:
 	if is_instance_valid(water_mission):
 		water_mission.advance(delta)
+		var atoms := water_mission.take_assembled_atoms()
+		if not atoms.is_empty():
+			var molecule := WaterProjectile.new()
+			molecule.position = water_mission.station
+			molecule.z_index = 2
+			add_child(molecule)
+			molecule.launch(atoms, water_mission.station.direction_to(water_mission.receiver), 0.0)
+			water_mission.prepared_water = molecule
+			water_projectiles.append(molecule)
+		elif is_instance_valid(water_mission.prepared_water) and not water_mission.has_prepared_water():
+			water_mission.prepared_water = null
+			water_mission.queue_redraw()
 		if water_mission.greet(collector.position):
 			water_quest_started = true
 			water_quest_accepted.emit()
@@ -732,6 +828,8 @@ func _advance_water_projectiles(delta: float) -> void:
 	var held_molecule := hook_target.get_parent() as WaterProjectile if is_instance_valid(hook_target) else null
 	for molecule in water_projectiles.duplicate():
 		molecule.advance(delta, arena_size, molecule == held_molecule)
+		if _water_hits_boss(molecule, molecule == held_molecule):
+			continue
 		if is_instance_valid(water_mission) and water_mission.can_deliver() and molecule.break_in < 0.0:
 			var distance := WaterMission.RECEIVER_RADIUS + Atom.RADIUS
 			if _impact_fraction(molecule.previous_position - water_mission.receiver, molecule.motion, distance) <= 1.0:
@@ -744,8 +842,56 @@ func _advance_water_projectiles(delta: float) -> void:
 				water_rifle_unlocked = true
 				water_rifle_earned.emit()
 				continue
+		if molecule.break_in < 0.0 and _deliver_to_cart("water", molecule.previous_position, molecule.motion):
+			if molecule == held_molecule:
+				_stow_hook()
+			water_projectiles.erase(molecule)
+			molecule.hide()
+			molecule.queue_free()
+			continue
 		if molecule.break_in == 0.0:
 			_shatter_water_bonds(molecule, molecule.position, [0, 1])
+
+func _advance_cart_mission(delta: float) -> void:
+	if not water_rifle_unlocked or not is_instance_valid(water_mission):
+		return
+	if not is_instance_valid(cart_mission):
+		_spawn_cart_offscreen()
+	if is_instance_valid(cart_mission):
+		cart_mission.advance(delta)
+		if cart_mission.greet(collector.position):
+			cart_quest_started = true
+			cart_quest_accepted.emit()
+
+func _spawn_cart_offscreen() -> void:
+	var view := get_viewport_rect().grow(100.0)
+	var canvas := get_global_transform_with_canvas()
+	var bounds := Rect2(Vector2(155, 110), arena_size - Vector2(310, 220))
+	for distance: float in [255.0, 390.0, 525.0, 660.0, 795.0]:
+		for i in 12:
+			var spot := water_mission.receiver + Vector2.UP.rotated(TAU * i / 12.0) * distance
+			if not bounds.has_point(spot):
+				continue
+			var offset := Vector2(-92, 0) if spot.x > arena_size.x * 0.5 else Vector2(92, 0)
+			if view.has_point(canvas * spot) or view.has_point(canvas * (spot + offset)):
+				continue
+			cart_mission = CartMission.new()
+			cart_mission.position = spot
+			cart_mission.cart_offset = offset
+			cart_mission.started = cart_quest_started
+			cart_mission.counts = cart_delivery
+			add_child(cart_mission)
+			return
+
+func _deliver_to_cart(id: String, start: Vector2, motion: Vector2, max_time := 1.0) -> bool:
+	if not is_instance_valid(cart_mission) or not cart_mission.accepts(id):
+		return false
+	var bed := cart_mission.position + cart_mission.cart_offset
+	if _impact_fraction(start - bed, motion, CartMission.RADIUS) > max_time:
+		return false
+	cart_mission.collect(id)
+	cart_delivery_changed.emit()
+	return true
 
 func _advance_water_bubbles(delta: float) -> void:
 	for index in range(water_bubbles.size() - 1, -1, -1):
@@ -921,6 +1067,135 @@ func _resolve_gamma_clashes(delta: float) -> void:
 		source.begin_dissolve(contact, target_hit - source_hit, BARRIER_IMPACT_DURATION, true)
 		target.begin_dissolve(contact, source_hit - target_hit, BARRIER_IMPACT_DURATION, false)
 
+func start_boss(wreck_position := Vector2.INF) -> void:
+	if tutorial_mode or is_instance_valid(boss):
+		return
+	boss = GammaBoss.new()
+	boss.z_index = 1
+	var offset := Vector2(420, -140)
+	var edge := Vector2(255, 255)
+	var spawn := (collector.position + offset).clamp(edge, arena_size - edge)
+	if spawn.distance_to(collector.position) < 280.0:
+		spawn = (collector.position - offset).clamp(edge, arena_size - edge)
+	boss.position = spawn
+	if wreck_position.is_finite():
+		var wreck_edge := Vector2.ONE * GammaBoss.RADIUS
+		boss.position = wreck_position.clamp(wreck_edge, arena_size - wreck_edge)
+		boss.wreck = true
+		boss.rust_elapsed = GammaBoss.RUST_TIME
+	boss.fire_side.connect(_fire_boss_side)
+	boss.defeated.connect(func(): boss_defeated.emit(boss.position))
+	add_child(boss)
+
+func _advance_boss(delta: float) -> void:
+	if not is_instance_valid(boss):
+		return
+	boss.advance(delta, collector.position, arena_size)
+	if boss.wreck and boss.relay_clock <= 0.0:
+		boss.relay_clock = GammaBoss.WRECK_GAMMA_INTERVAL
+		var heading := boss.side_direction(boss.relay_side, GammaBoss.BARREL_ANGLES[boss.relay_side][0])
+		var target := boss.position + heading * GammaBoss.MUZZLE_DISTANCE
+		var spawn := (boss.position + heading * 470.0).clamp(Vector2.ZERO, arena_size)
+		_add_ball(spawn, target, 235.0)
+		boss.relay_side = (boss.relay_side + 1) % 3
+
+func _fire_boss_side(side: int) -> void:
+	for barrel in GammaBoss.BARREL_ANGLES[side].size():
+		_fire_boss_barrel(side, barrel)
+
+func _fire_boss_barrel(side: int, barrel: int) -> void:
+	boss.kick_barrel(side, barrel)
+	var heading := boss.side_direction(side, GammaBoss.BARREL_ANGLES[side][barrel])
+	var start := boss.position + heading * (GammaBoss.MUZZLE_DISTANCE + Ball.RADIUS + 14.0)
+	var target := start + heading * 150.0 if boss.wreck else collector.position
+	_add_ball(start, target, 260.0)
+
+func _boss_impact(start: Vector2, motion: Vector2, padding: float) -> float:
+	if not is_instance_valid(boss):
+		return INF
+	return _impact_fraction(start - boss.position, motion, GammaBoss.RADIUS + padding)
+
+func _block_collector_at_boss(previous: Vector2) -> void:
+	var motion := collector.position - previous
+	var fraction := _boss_impact(previous, motion, Collector.RADIUS)
+	if fraction > 1.0:
+		return
+	var contact := previous + motion * fraction
+	var normal := boss.position.direction_to(contact)
+	if normal.is_zero_approx():
+		normal = Vector2.LEFT
+	collector.position = boss.position + normal * (GammaBoss.RADIUS + Collector.RADIUS + 0.5)
+	collector.move_in_arena(Vector2.ZERO, 0.0)
+
+func _bounce_free_atom_from_boss(atom: Atom, previous: Vector2) -> void:
+	var motion := atom.position - previous
+	var fraction := _boss_impact(previous, motion, Atom.RADIUS)
+	if fraction > 1.0:
+		return
+	var normal := boss.position.direction_to(previous + motion * fraction)
+	if normal.is_zero_approx():
+		normal = Vector2.LEFT
+	atom.position = boss.position + normal * (GammaBoss.RADIUS + Atom.RADIUS + 0.5)
+	if atom.velocity.dot(normal) < 0.0:
+		atom.velocity = atom.velocity.bounce(normal)
+
+func _water_hits_boss(molecule: WaterProjectile, held: bool) -> bool:
+	if not is_instance_valid(boss) or molecule.break_in >= 0.0:
+		return false
+	var earliest := INF
+	var hit_offset := Vector2.ZERO
+	for offset in molecule.offsets:
+		var fraction := _boss_impact(molecule.previous_position + offset, molecule.motion, Atom.RADIUS)
+		if fraction < earliest:
+			earliest = fraction
+			hit_offset = offset
+	if earliest > 1.0:
+		return false
+	if held:
+		_stow_hook()
+	if boss.wreck:
+		var contact := molecule.previous_position + hit_offset + molecule.motion * earliest
+		var normal := boss.position.direction_to(contact)
+		if normal.is_zero_approx():
+			normal = Vector2.LEFT
+		molecule.position = boss.position + normal * (GammaBoss.RADIUS + Atom.RADIUS + 0.5) - hit_offset
+		if molecule.direction.dot(normal) < 0.0:
+			molecule.direction = molecule.direction.bounce(normal)
+			molecule.speed = maxf(molecule.speed, WaterProjectile.DRIFT_SPEED)
+		return true
+	boss.receive_hit(3, molecule.fired_by_rifle and not held)
+	water_projectiles.erase(molecule)
+	molecule.hide()
+	molecule.queue_free()
+	return true
+
+func _boss_absorbs_gamma(index: int, motion: Vector2) -> bool:
+	if not is_instance_valid(boss):
+		return false
+	var ball := balls[index]
+	var earliest := _boss_impact(ball.position, motion, Ball.RADIUS)
+	var input_side := -1
+	var input_barrel := -1
+	if boss.wreck:
+		for side in GammaBoss.BARREL_ANGLES.size():
+			for barrel in GammaBoss.BARREL_ANGLES[side].size():
+				var heading := boss.side_direction(side, GammaBoss.BARREL_ANGLES[side][barrel])
+				var muzzle := boss.position + heading * GammaBoss.MUZZLE_DISTANCE
+				var fraction := _impact_fraction(ball.position - muzzle, motion, Ball.RADIUS + 10.0)
+				if fraction < earliest:
+					earliest = fraction
+					input_side = side
+					input_barrel = barrel
+	if earliest > 1.0:
+		return false
+	_remove_ball_at(index)
+	if input_side >= 0:
+		for side in GammaBoss.BARREL_ANGLES.size():
+			for barrel in GammaBoss.BARREL_ANGLES[side].size():
+				if side != input_side or barrel != input_barrel:
+					_fire_boss_barrel(side, barrel)
+	return true
+
 func _advance_balls(delta: float) -> void:
 	if not tutorial_mode:
 		var spawn_rate := minf(MAX_BALL_SPAWN_RATE, 1.0 + collection_time * BALL_SPAWN_RATE_PER_SECOND)
@@ -936,7 +1211,7 @@ func _advance_balls(delta: float) -> void:
 		if ball == hook_target:
 			continue
 		var motion := _gamma_motion(ball, delta)
-		if _bubble_hit(index, motion) or _water_hit(index, motion, delta):
+		if _boss_absorbs_gamma(index, motion) or _bubble_hit(index, motion) or _water_hit(index, motion, delta):
 			continue
 		ball.position += motion
 		var hit_bag := ball.global_position.distance_squared_to(collector.bag.global_position) <= (Bag.RADIUS + Ball.RADIUS) ** 2
@@ -995,7 +1270,8 @@ func _sync_gamma_audio() -> void:
 func _add_pickup(kind: Pickup.Kind, offset: Vector2) -> void:
 	var pickup := Pickup.new()
 	pickup.kind = kind
-	pickup.position = collector.position + offset
+	var padding := Vector2.ONE * Pickup.RADIUS
+	pickup.position = (collector.position + offset).clamp(padding, arena_size - padding)
 	pickup.z_index = 2
 	add_child(pickup)
 	pickups.append(pickup)

@@ -33,6 +33,8 @@ func run_checks() -> void:
 		DirAccess.remove_absolute(PATH + suffix)
 	var main = new_main()
 	check(main.map_page.visible and not FileAccess.file_exists(PATH), "Fresh game starts on map")
+	var field_exit := Vector2(871.5, 463.25)
+	main.collection_map.collector.position = field_exit
 	for id in 6:
 		main.collection_map.collect_atom(id)
 	main.finish_button.pressed.emit()
@@ -55,6 +57,7 @@ func run_checks() -> void:
 	main.queue_free()
 	await process_frame
 	main = new_main()
+	check(main.collection_map.collector.position == field_exit, "Saved checkpoints restore the exact field position")
 	check(main.inventory.stock.water == 1 and main.inventory.stock.oxygen == 1 and main.inventory.sample.is_empty(), "Reload returns sample without doubling")
 	check(main.research.researched.size() == 2 and "C" not in main.research.available_elements, "Discovery ledger does not unlock C")
 	check(main.laboratory.experiment.mode == "off" and main.laboratory.experiment.temperature == 20, "Reload resets thermal state")
