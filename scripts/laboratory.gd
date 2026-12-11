@@ -8,6 +8,7 @@ const UI = preload("res://scripts/workspace_ui.gd")
 const WasteBin = preload("res://scripts/laboratory_bin.gd")
 const ReagentCard = preload("res://scripts/reagent_card.gd")
 const Apparatus = preload("res://scripts/laboratory_apparatus.gd")
+const SolidStand = preload("res://scripts/magnesium_apparatus.gd")
 const DiscoveryPanel = preload("res://scripts/discovery_panel.gd")
 const HelpDialog = preload("res://scripts/help_dialog.gd")
 const Experiment = preload("res://scripts/lab_experiment.gd")
@@ -17,6 +18,7 @@ var inventory: RefCounted
 var research: RefCounted
 var waste_bin: Control
 var flask: Control
+var solid_stand: SolidStand
 var help_dialog: AcceptDialog
 var discovery: AcceptDialog
 var station_buttons := {}
@@ -28,6 +30,7 @@ var cool_button: Button
 var action_buttons := {}
 var equation_label: Label
 var temperature_label: Label
+var stand_heat_bar: ProgressBar
 var process_notice: Label
 var result_message := ""
 var output_row: HFlowContainer
@@ -104,21 +107,36 @@ func _ready() -> void:
 	waste_bin.portion_dropped.connect(_discard_stock)
 	var center := UI.column(workspace, 8)
 	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var instrument_view := Control.new()
+	instrument_view.custom_minimum_size = Vector2(300, 174)
+	instrument_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	center.add_child(instrument_view)
 	flask = Apparatus.new()
 	flask.experiment = experiment
-	flask.custom_minimum_size = Vector2(300, 174)
-	flask.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	flask.portion_dropped.connect(_add)
-	center.add_child(flask)
-	sample_label = UI.label(center, "", 15)
+	instrument_view.add_child(flask)
+	flask.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	solid_stand = SolidStand.new()
+	solid_stand.experiment = experiment
+	solid_stand.portion_dropped.connect(_add)
+	instrument_view.add_child(solid_stand)
+	solid_stand.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	solid_stand.hide()
+	# Reserve space for results so a new outlet cannot resize the apparatus.
+	var sample_details := UI.scroll_column(center)
+	var sample_scroll := sample_details.get_parent() as ScrollContainer
+	sample_scroll.size_flags_vertical = Control.SIZE_FILL
+	sample_scroll.custom_minimum_size.y = 146
+	sample_scroll.follow_focus = true
+	sample_label = UI.label(sample_details, "", 15)
 	sample_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var sample_actions := UI.row(center, 8)
+	var sample_actions := UI.row(sample_details, 8)
 	return_button = UI.button(sample_actions, "Vrátiť obsah")
 	return_button.pressed.connect(_return_sample)
 	research_button = UI.button(sample_actions, "Karta látky")
 	research_button.pressed.connect(_investigate)
 	output_row = HFlowContainer.new()
-	center.add_child(output_row)
+	sample_details.add_child(output_row)
 	for substance in experiment.catalog.substances:
 		if substance.get("transient", false):
 			continue
@@ -127,7 +145,7 @@ func _ready() -> void:
 		outlet.pressed.connect(_collect_outlet.bind(substance.id))
 		outlet.hide()
 		outlet_buttons[substance.id] = outlet
-	goals_label = UI.label(center, "", 13, UI.MUTED)
+	goals_label = UI.label(sample_details, "", 13, UI.MUTED)
 	goals_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var settings := UI.column(workspace, 10)
 	settings.custom_minimum_size.x = 258
@@ -141,6 +159,14 @@ func _ready() -> void:
 	equation_label = UI.label(details, "", 17, UI.MINT, true)
 	equation_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	temperature_label = UI.label(details, "", 15)
+	stand_heat_bar = ProgressBar.new()
+	stand_heat_bar.max_value = 1.0
+	stand_heat_bar.step = 0.0
+	stand_heat_bar.show_percentage = false
+	stand_heat_bar.custom_minimum_size.y = 8
+	stand_heat_bar.add_theme_stylebox_override("background", UI.box(UI.EDGE, UI.EDGE, 4, 0))
+	stand_heat_bar.add_theme_stylebox_override("fill", UI.box(UI.ACCENT, UI.ACCENT, 4, 0))
+	details.add_child(stand_heat_bar)
 	process_notice = UI.label(details, "", 15)
 	process_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var tool_buttons := UI.column(settings, 4)
@@ -204,6 +230,7 @@ func setup(state: RefCounted, research_state: RefCounted) -> void:
 	research = research_state
 	discovery.research = research
 	flask.inventory = state
+	solid_stand.inventory = state
 	waste_bin.inventory = state
 	for row in rows.values():
 		row.button.inventory = state
@@ -236,6 +263,7 @@ func _reset_experiment() -> void:
 	experiment.reset()
 	result_message = ""
 	flask.elapsed = 0.0
+	solid_stand.elapsed = 0.0
 
 func _select_station(id: String) -> void:
 	if experiment.is_running() or station == id:
@@ -259,9 +287,14 @@ func _collect_outlet(id: String) -> void:
 		progress_changed.emit()
 
 func _run_action(id: String) -> void:
+	if id == "heat_sample" and experiment.is_preheating():
+		_reset_experiment()
+		refresh()
+		return
 	if experiment.start(id, inventory.sample, inventory.outlets):
 		result_message = ""
 		flask.elapsed = 0.0
+		solid_stand.elapsed = 0.0
 		refresh()
 
 func _reaction_completed(products: Dictionary, excess: Dictionary) -> void:
@@ -290,21 +323,34 @@ func _process(delta: float) -> void:
 	if inventory == null or not is_visible_in_tree():
 		return
 	flask.elapsed += delta
+	solid_stand.elapsed += delta
 	if experiment.is_running() or experiment.can_heat_water(inventory.sample):
 		experiment.step(delta, inventory.sample, inventory.outlets)
 		_update_experiment()
 	elif experiment.instrument_id == "beaker" or flask.last_products.has("water"):
 		flask.queue_redraw()
+	elif solid_stand.visible:
+		solid_stand.queue_redraw()
 
 func _update_experiment() -> void:
 	var running: bool = experiment.is_running()
+	var preheating: bool = experiment.is_preheating()
 	garage_button.disabled = running
 	var busy: bool = running or not inventory.outlets.is_empty()
 	var can_heat: bool = experiment.can_heat_water(inventory.sample) and not busy
-	temperature_label.visible = experiment.instrument_id == "beaker"
-	temperature_label.text = "Teplota · %.0f °C" % experiment.temperature if can_heat else "Teplota · —"
-	heat_button.visible = temperature_label.visible
-	cool_button.visible = temperature_label.visible
+	var beaker: bool = experiment.instrument_id == "beaker"
+	var using_stand: bool = experiment.instrument_id == "solid_stand"
+	flask.visible = not using_stand
+	solid_stand.visible = using_stand
+	temperature_label.visible = beaker or using_stand
+	if using_stand:
+		temperature_label.text = "Modelová teplota"
+	else:
+		temperature_label.text = "Teplota · %.0f °C" % experiment.temperature if can_heat else "Teplota · —"
+	stand_heat_bar.visible = using_stand
+	stand_heat_bar.value = experiment.heat_level()
+	heat_button.visible = beaker
+	cool_button.visible = beaker
 	heat_button.disabled = not can_heat
 	cool_button.disabled = not can_heat
 	heat_button.tooltip_text = "Vlož čistú vodu." if not can_heat else ""
@@ -324,6 +370,9 @@ func _update_experiment() -> void:
 			issue = "Pred ďalším pokusom odober produkty."
 		button.disabled = busy or not issue.is_empty()
 		button.tooltip_text = issue
+		if id == "heat_sample":
+			button.text = "Vypnúť horák" if preheating else experiment.catalog.actions[id].name
+			button.disabled = button.disabled and not preheating
 		if not inventory.sample.is_empty() and experiment.instrument.actions.size() == 1 and not issue.is_empty():
 			guidance += "\n" + issue
 	var equation: String = experiment.result_equation()
@@ -333,12 +382,24 @@ func _update_experiment() -> void:
 	equation_label.visible = not equation.is_empty()
 	process_notice.text = result_message if not result_message.is_empty() else guidance
 	if running:
-		process_notice.text = "Prebieha pokus…"
+		if preheating:
+			process_notice.text = "Vzorka sa zahrieva…"
+		elif experiment.pending.id == "iron_rusting":
+			process_notice.text = "Zrýchlený čas · %d %%" % int(experiment.reaction_progress() * 100)
+		elif experiment.pending.id == "magnesium_combustion":
+			process_notice.text = "Horčík žiari. Prebieha reakcia."
+		elif experiment.pending.id == "iron_sulfur_reaction":
+			process_notice.text = "Horák zhasol. Žiara sa šíri zmesou."
+		else:
+			process_notice.text = "Prebieha pokus…"
 	flask.last_products = experiment.result.get("products", {})
 	flask.queue_redraw()
+	if using_stand:
+		solid_stand.refresh()
 
 func _refresh_choices() -> void:
 	experiment.available_elements = research.available_elements
+	experiment.shop_unlocked = inventory.shop_unlocked()
 	instrument_select.clear()
 	for id in experiment.catalog.instruments:
 		var tool: Dictionary = experiment.catalog.instruments[id]

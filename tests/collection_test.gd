@@ -170,14 +170,56 @@ func run_checks() -> void:
 	check_water_projectile(main.collection_map)
 	check_cart_mission(main)
 	check_boss(main)
+	main.queue_free()
+	await process_frame
+	if OS.is_debug_build():
+		await check_debug_menu()
 	if failures.is_empty():
 		print("A1 PASS: input, suction, bag collisions, handoff, pickups, health, speed, ammo and gamma collisions")
 	else:
 		for failure in failures:
 			push_error(failure)
-	main.queue_free()
-	await process_frame
 	quit(0 if failures.is_empty() else 1)
+
+func check_debug_menu() -> void:
+	var game = load("res://scenes/main.tscn").instantiate()
+	game.persistence_enabled = false
+	root.add_child(game)
+	game.collection_map.set_physics_process(false)
+	var shortcut := InputEventKey.new()
+	shortcut.physical_keycode = KEY_F10
+	shortcut.ctrl_pressed = true
+	shortcut.shift_pressed = true
+	shortcut.pressed = true
+	Input.parse_input_event(shortcut)
+	await process_frame
+	var menu = game.debug_menu
+	check(menu.visible and paused, "Ctrl+Shift+F10 opens the debug overlay and pauses gameplay")
+	for index in menu.picker.item_count:
+		if not menu.picker.is_item_separator(index) and menu.picker.get_item_metadata(index).id == "Mg":
+			menu.picker.select(index)
+			break
+	menu.quantity.get_line_edit().text = "5"
+	menu.add_button.pressed.emit()
+	check(game.inventory.stock.Mg == 5 and game.inventory.shop_unlocked() and game.laboratory.rows.Mg.button.visible,
+		"Granting magnesium adds the selected quantity and makes the shop progression and inventory available")
+	check(not game.inventory.has_boss_elements() and not is_instance_valid(game.collection_map.boss),
+		"Granting one shop element does not start the boss")
+	menu.skip_boss_button.pressed.emit()
+	var boss = game.collection_map.boss
+	check(is_instance_valid(boss) and boss.wreck and menu.skip_boss_button.disabled and "C" in game.research.available_elements,
+		"Skip defeats the boss through the normal victory path without its inventory prerequisites")
+	var saved: Dictionary = game.save_service.validate(JSON.parse_string(JSON.stringify(game.save_service.snapshot(game.inventory, game.research))))
+	check(not saved.is_empty() and saved.inventory.Mg == 5 and saved.boss_wreck.is_finite(),
+		"Debug stock and the skipped encounter survive the standard save format")
+	var escape := InputEventKey.new()
+	escape.keycode = KEY_ESCAPE
+	escape.pressed = true
+	Input.parse_input_event(escape)
+	await process_frame
+	check(not menu.visible and not game.pause_menu.visible and not paused, "Esc closes the developer overlay and resumes the game")
+	game.queue_free()
+	await process_frame
 
 func check_airflow(arena: Node2D) -> void:
 	var collector = arena.collector

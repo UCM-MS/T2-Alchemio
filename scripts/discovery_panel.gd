@@ -200,7 +200,7 @@ func _display(item: Dictionary, is_element: bool, first := false) -> void:
 		if item.id == "C":
 			description += "\nZberač teraz rozpoznáva prvok C. Nájdeš ho pri ďalšom zbere."
 	else:
-		metadata = "Model väzieb: " + item.model
+		metadata = ("Model väzieb: " if item.get("assembly", true) else "Model: ") + item.model
 		description = item.fact
 	for value in [metadata, description]:
 		var label := UI.label(info, value, 16)

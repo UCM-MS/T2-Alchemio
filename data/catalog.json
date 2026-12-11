@@ -488,6 +488,42 @@
       "state_at_room_conditions": "liquid",
       "fact": "Kyselina octová má dva atómy uhlíka a skupinu –C(=O)–OH.",
       "source": "https://webbook.nist.gov/cgi/cbook.cgi?ID=C64197&Units=SI"
+    },
+    {
+      "id": "magnesium_oxide",
+      "name": "Oxid horečnatý",
+      "formula": "MgO",
+      "display_formula": "MgO",
+      "atoms": ["Mg", "O"],
+      "bonds": [],
+      "assembly": false,
+      "model": "Pevná látka s iónmi horčíka a kyslíka v pomere 1 : 1.",
+      "fact": "Pri horení horčíka v kyslíku vidíme jasné biele svetlo. Po reakcii zostane biely oxid horečnatý.",
+      "source": "https://edu.rsc.org/feature/demystifying-scientific-symbolic-language/4015697.article"
+    },
+    {
+      "id": "iron_sulfide",
+      "name": "Sulfid železnatý",
+      "formula": "FeS",
+      "display_formula": "FeS",
+      "atoms": ["Fe", "S"],
+      "bonds": [],
+      "assembly": false,
+      "model": "Pevná látka so železom a sírou v pomere 1 : 1.",
+      "fact": "Pri reakcii železa so sírou zmes žiari a vzniká čierny sulfid železnatý.",
+      "source": "https://edu.rsc.org/representing-chemical-reactions/iron-and-sulfur-reaction/713.article"
+    },
+    {
+      "id": "rust",
+      "name": "Hrdza",
+      "formula": "Fe2O3·nH2O",
+      "display_formula": "Hrdza",
+      "atoms": ["Fe", "O", "H"],
+      "bonds": [],
+      "assembly": false,
+      "model": "Zmes produktov korózie. Jednoduchý zápis hydratovaného oxidu je Fe₂O₃·nH₂O.",
+      "fact": "Keď je železo v kontakte s vodou a kyslíkom, postupne sa na ňom tvorí hrdza.",
+      "source": "https://edu.rsc.org/experiments/how-much-oxygen-is-used-when-iron-wool-rusts/453.article"
     }
   ],
   "collection": {
@@ -533,10 +569,11 @@
       "name": "Kadička",
       "station": "liquid",
       "actions": [
+        "accelerate_time",
         "catalyst",
         "gas"
       ],
-      "instruction": "Vlož vzorku. Podľa látok ju môžeš nahriať, pridať katalyzátor alebo zaviesť plyn."
+      "instruction": "Vlož vzorku a vyber postup. Na hrdzavenie vlož železo a vodu, potom zrýchli čas."
     },
     "electrodes": {
       "name": "Elektrolyzér",
@@ -554,17 +591,22 @@
       ],
       "instruction": "Pridaj plynné palivo a kyslík. V jednom pokuse použi jeden druh paliva."
     },
-    "tube": {
-      "name": "Trubicová pec",
+    "solid_stand": {
+      "name": "Stojan s horákom",
       "station": "combustion",
       "requires_element": "C",
+      "unlocks_with_shop": true,
       "actions": [
-        "furnace"
+        "heat_sample"
       ],
-      "instruction": "Pridaj tuhú vzorku a kyslík. Porovnaj produkty pri rozdielnom množstve kyslíka."
+      "instruction": "Polož tuhú vzorku na stojan. Pri horčíku a uhlíku pridaj kyslík do zóny Atmosféra."
     }
   },
   "actions": {
+    "accelerate_time": {
+      "name": "Zrýchliť čas",
+      "instruction": "Vlož do kadičky železo (Fe) a vodu (H₂O). Kyslík prichádza zo vzduchu."
+    },
     "catalyst": {
       "name": "Pridať katalyzátor"
     },
@@ -578,8 +620,8 @@
     "ignite": {
       "name": "Zapáliť"
     },
-    "furnace": {
-      "name": "Nahriať vzorku"
+    "heat_sample": {
+      "name": "Nahriať"
     }
   },
   "experiments": {
@@ -630,9 +672,55 @@
       "action": "catalyst",
       "explanation": "Katalyzátor urýchlil rozklad. Vznikli kyslík a voda."
     },
+    "iron_rusting": {
+      "name": "Hrdzavenie železa",
+      "apparatus": "beaker",
+      "reactants": {
+        "Fe": 1,
+        "water": 1
+      },
+      "products": {
+        "rust": 1
+      },
+      "action": "accelerate_time",
+      "duration": 4.0,
+      "equation": "Železo + voda + kyslík zo vzduchu → hrdza",
+      "explanation": "Na mokrej tyčinke sa časom vytvorila vrstva hrdze."
+    },
+    "magnesium_combustion": {
+      "name": "Horenie horčíka",
+      "apparatus": "solid_stand",
+      "reactants": {
+        "Mg": 2,
+        "oxygen": 1
+      },
+      "products": {
+        "magnesium_oxide": 2
+      },
+      "action": "heat_sample",
+      "equation": "2 Mg + O₂ → 2 MgO",
+      "warmup": 2.2,
+      "duration": 2.4,
+      "explanation": "Horčík v kyslíku zažiaril nabielo. Zostal biely oxid horečnatý."
+    },
+    "iron_sulfur_reaction": {
+      "name": "Reakcia železa so sírou",
+      "apparatus": "solid_stand",
+      "reactants": {
+        "Fe": 1,
+        "S": 1
+      },
+      "products": {
+        "iron_sulfide": 1
+      },
+      "action": "heat_sample",
+      "warmup": 1.2,
+      "duration": 2.0,
+      "explanation": "Rozžeravenie sa rozšírilo zmesou. Z pôvodného železa a síry vznikol čierny sulfid železnatý."
+    },
     "carbon_combustion": {
       "name": "Úplné spaľovanie uhlíka",
-      "apparatus": "tube",
+      "apparatus": "solid_stand",
       "requires_element": "C",
       "reactants": {
         "solid_carbon": 1,
@@ -641,12 +729,12 @@
       "products": {
         "carbon_dioxide": 1
       },
-      "action": "furnace",
+      "action": "heat_sample",
       "explanation": "Pri dostatku kyslíka vznikol oxid uhličitý."
     },
     "carbon_incomplete": {
       "name": "Neúplné spaľovanie uhlíka",
-      "apparatus": "tube",
+      "apparatus": "solid_stand",
       "requires_element": "C",
       "reactants": {
         "solid_carbon": 2,
@@ -655,7 +743,7 @@
       "products": {
         "carbon_monoxide": 2
       },
-      "action": "furnace",
+      "action": "heat_sample",
       "explanation": "Pri obmedzenom množstve kyslíka vzniká oxid uhoľnatý. Výsledok môže obsahovať aj oxid uhličitý. CO je bezfarebný a jedovatý."
     },
     "carbonation": {

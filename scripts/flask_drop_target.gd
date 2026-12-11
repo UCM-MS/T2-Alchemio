@@ -1,13 +1,13 @@
 extends Control
 signal portion_dropped(id: String)
 var inventory: RefCounted
-var accepted_substance := ""
+var accepted_substances: Array[String] = []
 var highlighted := false
 
 func _can_drop_data(_position: Vector2, data: Variant) -> bool:
 	var accepted: bool = inventory != null and data is Dictionary and data.get("type") == "laboratory_portion" and data.get("inventory") == inventory and inventory.stock.get(data.get("id"), 0) > 0
-	if accepted and not accepted_substance.is_empty():
-		accepted = data.id == accepted_substance
+	if accepted and not accepted_substances.is_empty():
+		accepted = data.id in accepted_substances
 	if highlighted != accepted:
 		highlighted = accepted
 		queue_redraw()

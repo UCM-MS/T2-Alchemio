@@ -45,6 +45,7 @@ func run_checks() -> void:
 	main.laboratory.return_button.pressed.emit()
 	main.inventory.credit({"hydrogen_peroxide": 2})
 	var lab = main.laboratory
+	lab.set_process(false)
 	lab._select_station("liquid")
 	lab.rows.hydrogen_peroxide.button.pressed.emit()
 	lab.rows.hydrogen_peroxide.button.pressed.emit()
@@ -57,9 +58,16 @@ func run_checks() -> void:
 	lab._select_instrument("electrodes")
 	lab.rows.water.button.pressed.emit()
 	lab.rows.water.button.pressed.emit()
+	await process_frame
+	await process_frame
+	var flask_frame: Rect2 = lab.flask.get_global_rect()
 	lab.action_buttons.current.pressed.emit()
 	lab.experiment.step(2, main.inventory.sample, main.inventory.outlets)
+	await process_frame
+	await process_frame
+	check(lab.flask.get_global_rect().is_equal_approx(flask_frame), "Electrolysis products keep the apparatus framing fixed")
 	check(discoveries == ["water", "oxygen", "hydrogen"], "Reaction discovers only the new product")
+	await check_shop_experiments(main)
 	main.queue_free()
 	await process_frame
 	for failure in failures:
@@ -67,6 +75,92 @@ func run_checks() -> void:
 	if failures.is_empty():
 		print("DISCOVERY PASS: immediate models, no premature portions, non-modal queue, deduplication, automatic unlock, reaction products")
 	quit(0 if failures.is_empty() else 1)
+
+func check_shop_experiments(main) -> void:
+	var lab = main.laboratory
+	var inventory = main.inventory
+	inventory.water_rifle_unlocked = true
+	inventory.cart_quest_started = true
+	inventory.cart_delivery = {"H": 2, "O": 2, "water": 2}
+	inventory.credit({"Mg": 2, "Fe": 2, "S": 1})
+	lab._select_instrument("beaker")
+	var accelerate: Button = lab.action_buttons.accelerate_time
+	check(accelerate.visible and accelerate.disabled and accelerate.get_index() == lab.cool_button.get_index() + 1,
+		"The beaker puts time acceleration beside the temperature controls")
+	lab.rows.Fe.button.pressed.emit()
+	check(accelerate.disabled, "Dry iron cannot start the accelerated reaction")
+	lab.rows.water.button.pressed.emit()
+	check(not accelerate.disabled and lab.heat_button.disabled and lab.cool_button.disabled,
+		"Wet iron enables the time control without a stock portion of oxygen")
+	accelerate.pressed.emit()
+	lab.experiment.step(2, inventory.sample, inventory.outlets)
+	check(lab.experiment.is_running() and inventory.outlets.is_empty() and not main.research.researched.has("rust"),
+		"The iron darkens before the rust is awarded")
+	lab.experiment.step(2, inventory.sample, inventory.outlets)
+	check(inventory.outlets == {"rust": 1} and main.research.researched.has("rust"),
+		"Rust is collected and discovered using only iron and water")
+	lab.outlet_buttons.rust.pressed.emit()
+	lab._select_station("combustion")
+	var stand_index := -1
+	for index in lab.instrument_select.item_count:
+		var instrument_id: String = lab.instrument_select.get_item_metadata(index)
+		check(instrument_id != "tube", "The furnace is no longer listed")
+		if instrument_id == "solid_stand":
+			stand_index = index
+	check(stand_index >= 0 and "C" not in main.research.available_elements, "Opening the shop lists the stand before carbon unlocks")
+	if stand_index < 0:
+		return
+	lab.instrument_select.select(stand_index)
+	lab.instrument_select.item_selected.emit(stand_index)
+	check(lab.solid_stand.visible and not lab.flask.visible, "The campaign displays the tutorial stand")
+	check(lab.experiment.prepare("heat_sample", {"solid_carbon": 1, "oxygen": 1}).has("issue"),
+		"Carbon combustion still requires carbon to be unlocked")
+	check(not accelerate.visible, "Time acceleration is specific to the beaker")
+	var oxygen_drop := {"type": "laboratory_portion", "id": "oxygen", "inventory": inventory}
+	check(not lab.solid_stand.sample_target._can_drop_data(Vector2.ZERO, oxygen_drop), "The stand rejects oxygen in the solid zone")
+	lab.solid_stand.oxygen_target._drop_data(Vector2.ZERO, oxygen_drop)
+	for _portion in 2:
+		lab.solid_stand.sample_target._drop_data(Vector2.ZERO, {"type": "laboratory_portion", "id": "Mg", "inventory": inventory})
+	await process_frame
+	await process_frame
+	var stand_frame: Rect2 = lab.solid_stand.get_global_rect()
+	var heater: Button = lab.action_buttons.heat_sample
+	heater.pressed.emit()
+	check(lab.experiment.is_preheating() and heater.text == "Vypnúť horák", "Magnesium heats before it glows")
+	heater.pressed.emit()
+	check(not lab.experiment.is_running() and inventory.sample == {"Mg": 2, "oxygen": 1},
+		"Turning off the burner early preserves the sample")
+	heater.pressed.emit()
+	lab.experiment.step(2.4, inventory.sample, inventory.outlets)
+	check(not lab.experiment.is_preheating() and lab.experiment.reaction_progress() > 0.0 and inventory.outlets.is_empty(),
+		"Magnesium glows only after heating, before it awards the product")
+	lab.experiment.step(3, inventory.sample, inventory.outlets)
+	await process_frame
+	await process_frame
+	check(lab.solid_stand.get_global_rect().is_equal_approx(stand_frame), "Magnesium keeps the stand in place when its product appears")
+	check(inventory.outlets == {"magnesium_oxide": 2} and main.research.researched.has("magnesium_oxide"),
+		"The shared stand discovers magnesium oxide")
+	lab.outlet_buttons.magnesium_oxide.pressed.emit()
+	await process_frame
+	await process_frame
+	check(lab.solid_stand.get_global_rect().is_equal_approx(stand_frame), "Collecting the product keeps the stand in place")
+	for id in ["Fe", "S"]:
+		lab.solid_stand.sample_target._drop_data(Vector2.ZERO, {"type": "laboratory_portion", "id": id, "inventory": inventory})
+	check(not lab.solid_stand.oxygen_target.visible, "The iron and sulfur tube leaves out the oxygen zone")
+	heater.pressed.emit()
+	lab.experiment.step(1.5, inventory.sample, inventory.outlets)
+	check(not lab.experiment.is_preheating() and lab.experiment.reaction_progress() > 0.0 and inventory.outlets.is_empty(),
+		"The glow in the iron and sulfur mixture continues beyond the heating phase")
+	lab.experiment.step(3, inventory.sample, inventory.outlets)
+	check(inventory.outlets == {"iron_sulfide": 1} and main.research.researched.has("iron_sulfide"),
+		"The same stand heats iron and sulfur without added oxygen")
+	var snapshot: Dictionary = main.save_service.snapshot(inventory, main.research)
+	var saved: Dictionary = main.save_service.validate(JSON.parse_string(JSON.stringify(snapshot)))
+	check(not saved.is_empty() and saved.inventory.rust == 1 and saved.inventory.magnesium_oxide == 2
+		and saved.inventory.iron_sulfide == 1 and saved.researched.has("iron_sulfide"),
+		"Discovered shop products survive validation in stock and at the outlet")
+	snapshot.cart_delivery = {}
+	check(main.save_service.validate(snapshot).is_empty(), "Shop products require the shop to be unlocked")
 
 func check(condition: bool, message: String) -> void:
 	if not condition:

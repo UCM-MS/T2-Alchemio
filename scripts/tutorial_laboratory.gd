@@ -56,6 +56,7 @@ func _ready() -> void:
 	magnesium_card = _reagent(shelf, Content.MAGNESIUM_ID, "Mg", "Horčík")
 
 	apparatus = Apparatus.new()
+	apparatus.tutorial_mode = true
 	apparatus.inventory = inventory
 	apparatus.experiment = experiment
 	apparatus.custom_minimum_size = Vector2(370, 210)
@@ -65,7 +66,7 @@ func _ready() -> void:
 
 	var controls := UI.column(workspace, 10)
 	controls.custom_minimum_size.x = 232
-	UI.label(controls, Experiment.EQUATION, 20, UI.MINT, true)
+	UI.label(controls, experiment.recipe.equation, 20, UI.MINT, true)
 	UI.label(controls, "Modelová teplota", 14, UI.MUTED)
 	heat_bar = ProgressBar.new()
 	heat_bar.max_value = 100.0

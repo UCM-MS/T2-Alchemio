@@ -10,6 +10,7 @@ const HelpDialog = preload("res://scripts/help_dialog.gd")
 const DiscoveryNotice = preload("res://scripts/discovery_notice.gd")
 const GarageScene = preload("res://scenes/robot_garage.tscn")
 const PauseMenu = preload("res://scripts/pause_menu.gd")
+const DebugMenu = preload("res://scripts/debug_menu.gd")
 const Abilities = preload("res://scripts/robot_abilities.gd")
 const Tutorial = preload("res://scripts/tutorial.gd")
 const TutorialContent = preload("res://scripts/tutorial_content.gd")
@@ -47,6 +48,7 @@ var lab_tab: Button
 var garage_tab: Button
 var shop_tab: Button
 var pause_menu: Control
+var debug_menu: DebugMenu
 const AbilityIcon = preload("res://scripts/ability_icon.gd")
 var ability_label: Label
 var ability_icon: AbilityIcon
@@ -220,6 +222,12 @@ func _ready() -> void:
 	pause_menu.new_game_requested.connect(_request_new_game)
 	pause_menu.main_menu_requested.connect(_show_main_menu)
 	menu_layer.add_child(pause_menu)
+	if OS.is_debug_build():
+		debug_menu = DebugMenu.new()
+		debug_menu.open_requested.connect(_open_debug_menu)
+		debug_menu.skip_boss_requested.connect(_debug_skip_boss)
+		debug_menu.stock_requested.connect(_debug_add_stock)
+		menu_layer.add_child(debug_menu)
 	# Existing saves can contain portions that were never manually researched.
 	var owned: Dictionary = inventory.stock.duplicate(true)
 	for id in owned:
@@ -385,6 +393,64 @@ func _tutorial_blocking_changed(_blocked: bool) -> void:
 
 func _open_menu() -> void:
 	pause_menu.open()
+
+func _open_debug_menu() -> void:
+	if tutorial_active or get_tree().paused:
+		return
+	_prepare_menu()
+	debug_menu.open(inventory, research)
+
+func _debug_skip_boss() -> void:
+	if research.boss_wreck.is_finite():
+		return
+	collection_map.start_boss()
+	if is_instance_valid(collection_map.boss):
+		collection_map.boss.receive_hit(collection_map.boss.hp)
+		debug_menu.refresh("Boss preskočený. Uhlík je odomknutý.")
+
+func _debug_add_stock(item: Dictionary, amount: int) -> void:
+	var id: String = item.id
+	var total: int = inventory.stock[id] + inventory.sample.get(id, 0) + inventory.outlets.get(id, 0)
+	var added := clampi(amount, 0, SaveService.MAX_PORTIONS - total)
+	if added == 0:
+		debug_menu.refresh("Zásoba dosiahla limit.")
+		return
+	if "C" in item.atoms and "C" not in research.available_elements:
+		# Preserve the independent carbon unlock in the existing save format.
+		research.legacy_carbon_unlocked = true
+		research.unlock_carbon()
+		_refresh_carbon_progress()
+	if not inventory.shop_unlocked() and item.atoms.any(func(symbol): return inventory.shop_offers.has(symbol)):
+		_debug_unlock_shop()
+	inventory.credit({id: added})
+	_discover_products({id: added}, false)
+	laboratory.refresh()
+	shop_page.refresh()
+	if garage.visible:
+		garage._sync_cards()
+		garage._refresh()
+	_refresh_workspace_tabs()
+	_refresh_boss_test_button()
+	_save_progress()
+	debug_menu.refresh("Pridané: %s × %d" % [item.display_formula, added])
+
+func _debug_unlock_shop() -> void:
+	inventory.water_rifle_unlocked = true
+	inventory.water_quest_started = true
+	inventory.cart_quest_started = true
+	inventory.cart_delivery.merge(Inventory.CART_QUOTA, true)
+	collection_map.water_rifle_unlocked = true
+	collection_map.water_quest_started = true
+	collection_map.cart_quest_started = true
+	var mission = collection_map.water_mission
+	if is_instance_valid(mission) and not mission.delivered:
+		mission.complete()
+	var cart = collection_map.cart_mission
+	if is_instance_valid(cart):
+		cart.started = true
+		cart.queue_redraw()
+	_update_water_mission_label()
+	_update_water_marker()
 
 func _show_main_menu() -> void:
 	_save_progress()
@@ -819,13 +885,16 @@ func _refresh_boss_test_button() -> void:
 
 func _finish_boss(at: Vector2) -> void:
 	research.record_boss_defeat(at)
+	_refresh_carbon_progress()
+	boss_victory.visible = map_page.visible and collection_map.active
+	_sync_collection_controls()
+	_save_progress()
+
+func _refresh_carbon_progress() -> void:
 	collection_map.unlock_field_carbon()
 	preview_page.board.graph.configure_elements(research.available_elements)
 	preview_page.configure_goals(research)
 	laboratory.refresh()
-	boss_victory.show()
-	_sync_collection_controls()
-	_save_progress()
 
 func _show_collection_over() -> void:
 	tutorial.stop()

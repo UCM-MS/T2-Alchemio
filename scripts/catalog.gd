@@ -75,6 +75,13 @@ static func stock_items(catalog: Dictionary) -> Array:
 		items.append({"id": symbol, "name": catalog.shop_offers[symbol].name, "display_formula": symbol, "atoms": [symbol], "is_atom": true})
 	return items
 
+static func is_substance_available(substance: Dictionary, elements: Array, shop_offers: Dictionary) -> bool:
+	var uses_shop_materials: bool = not substance.get("assembly", true) or substance.get("is_atom", false)
+	for symbol in substance.atoms:
+		if symbol not in elements and not (uses_shop_materials and shop_offers.has(symbol)):
+			return false
+	return true
+
 static func unlocked_elements(progression: Dictionary, completed: Dictionary, legacy_carbon := false) -> Array[String]:
 	var result: Array[String] = []
 	result.assign(progression.water.elements)

@@ -59,9 +59,13 @@ Hra automaticky ukladá objavy, zásobu látok a dokončené pokusy. Po opätovn
 
 Vo webovej verzii sa postup ukladá v prehliadači. Ak chceš pokračovať, použi rovnaký profil aj adresu vrátane portu. V súkromnom okne môže postup po zatvorení okna zaniknúť.
 
+### Vývojárske menu
+
+V ladiacej zostave po cvičení otvoríš vývojárske menu skratkou **Ctrl+Shift+F10**. Môžeš preskočiť súboj s bossom alebo pridať vybraný prvok či látku do zásoby laboratória. Pridanie uzamknutej látky môže odomknúť uhlík alebo obchod. Zmeny sa ukladajú do aktuálnej hry.
+
 ## Stav vývoja
 
-**Posledné vydanie je alfa A8.** Pracovná verzia má dva režimy laboratória, **Kvapaliny** a **Spaľovanie**, so spoločným stojanom. Vyberáš prístroj a postup. Hra určí reakciu podľa vloženej vzorky. Plynový horák spracuje vodík aj metán. V trubicovej peci môžeš porovnať produkty pri rôznych množstvách kyslíka.
+**Posledné vydanie je alfa A8.** Pracovná verzia má dva režimy laboratória, **Kvapaliny** a **Spaľovanie**. Hra určí reakciu podľa vloženej vzorky. Plynový horák spracuje vodík aj metán. Na **stojane s horákom** môžeš zahriať horčík s kyslíkom, železo so sírou alebo porovnať spaľovanie uhlíka pri rôznych množstvách kyslíka. Stojan sa sprístupní po otvorení obchodu alebo odomknutí uhlíka.
 
 - **Etapa 1 · H a O.** Zostav H₂, O₂ a H₂O. Po spaľovaní vodíka odober vodu a použi ju pri elektrolýze. Oba dokončené pokusy odomknú uhlík. Var vody slúži na porovnanie a rozklad H₂O₂ je doplnkový pokus.
 - **Etapa 2 · C.** Porovnaj úplné a neúplné spaľovanie uhlíka. Priveď získaný CO₂ do vody a sleduj indikátor. Spaľovanie metánu je doplnkový pokus.

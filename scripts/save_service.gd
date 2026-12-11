@@ -92,11 +92,20 @@ func validate(value: Variant) -> Dictionary:
 		var required: String = catalog.experiments[id].get("requires_element", "")
 		if not required.is_empty() and required not in available:
 			return {}
+	var saved_entry: Variant = value.get("entry_stage", "")
+	var water_unlocked: bool = value.get("water_rifle_unlocked", false) == true
+	var cart_started: bool = water_unlocked and value.get("cart_quest_started", false) == true
+	var cart_delivery := {"H": 0, "O": 0, "water": 0}
+	var recorded_cart: Variant = value.get("cart_delivery", {})
+	if cart_started and recorded_cart is Dictionary:
+		for id in Inventory.CART_QUOTA:
+			var count: Variant = recorded_cart.get(id, 0)
+			if (count is int or count is float) and is_finite(float(count)):
+				cart_delivery[id] = int(clampf(float(count), 0.0, Inventory.CART_QUOTA[id]))
+	var shop_offers: Dictionary = catalog.shop_offers if Inventory.cart_quota_met(cart_delivery) else {}
 	for id in known:
-		if id not in catalog.shop_offers and (totals.get(id, 0) > 0 or researched.has(id)):
-			for symbol in known[id].atoms:
-				if symbol not in available:
-					return {}
+		if (totals.get(id, 0) > 0 or researched.has(id)) and not Catalog.is_substance_available(known[id], available, shop_offers):
+			return {}
 	var module: Variant = value.get("robot_module", "")
 	if not module is String:
 		return {}
@@ -108,20 +117,6 @@ func validate(value: Variant) -> Dictionary:
 			return {}
 		if not researched.has(module):
 			module = ""
-	var saved_entry: Variant = value.get("entry_stage", "")
-	var water_unlocked: bool = value.get("water_rifle_unlocked", false) == true
-	var cart_started: bool = water_unlocked and value.get("cart_quest_started", false) == true
-	var cart_delivery := {"H": 0, "O": 0, "water": 0}
-	var recorded_cart: Variant = value.get("cart_delivery", {})
-	if cart_started and recorded_cart is Dictionary:
-		for id in Inventory.CART_QUOTA:
-			var count: Variant = recorded_cart.get(id, 0)
-			if (count is int or count is float) and is_finite(float(count)):
-				cart_delivery[id] = int(clampf(float(count), 0.0, Inventory.CART_QUOTA[id]))
-	if not Inventory.cart_quota_met(cart_delivery):
-		for id in catalog.shop_offers:
-			if totals[id] > 0:
-				return {}
 	var weapon := Inventory.WATER_RIFLE if water_unlocked and value.get("robot_weapon") == Inventory.WATER_RIFLE else Inventory.ATOM_RIFLE
 	return {
 		"inventory": totals,
