@@ -28,11 +28,11 @@ func _draw() -> void:
 			_draw_electrolysis()
 		"burner":
 			_draw_burner()
-		"tube":
-			_draw_furnace()
 
 func _draw_beaker() -> void:
 	var id: String = experiment.pending.get("id", experiment.result.get("id", ""))
+	var has_iron: bool = inventory.sample.has("Fe")
+	var rusting := id == "iron_rusting"
 	if id.is_empty():
 		if inventory.sample.has("hydrogen_peroxide"):
 			id = "peroxide_decomposition"
@@ -60,10 +60,30 @@ func _draw_beaker() -> void:
 	draw_polyline(PackedVector2Array([Vector2(102, 72), Vector2(110, 79), Vector2(110, 137), Vector2(200, 137), Vector2(200, 72)]), FRAME, 3, true)
 	for y in [84, 100, 116]:
 		draw_line(Vector2(187, y), Vector2(199, y), FRAME, 1, true)
-	if running or experiment.boiling:
+	if rusting or (id.is_empty() and has_iron):
+		var progress: float = experiment.reaction_progress() if rusting else 0.0
+		_draw_iron_rod(progress, has_liquid)
+	elif running or experiment.boiling:
 		_bubbles(Vector2(127, 129), 6, 30, 38, Color("dbf6f7"))
 	elif id == "peroxide_decomposition" and inventory.sample.has("hydrogen_peroxide") and last_products.is_empty():
 		_bubbles(Vector2(153, 128), 1, 8, 34, FRAME)
+
+func _draw_iron_rod(progress: float, wet: bool) -> void:
+	var tip := Vector2(132, 62)
+	var end := Vector2(177, 129)
+	var wet_edge := tip.lerp(end, 0.44)
+	draw_line(tip, end, Color("83929a"), 10, true)
+	draw_line(tip + Vector2(1, -2), end + Vector2(1, -2), FRAME, 2, true)
+	if wet:
+		draw_line(wet_edge, end, Color("397b8a75"), 10, true)
+		_caption("O₂ zo vzduchu", Vector2(182, 56), 11)
+	for i in 12:
+		var growth := clampf(progress * 2.2 - i * 0.105, 0.0, 1.0)
+		if growth <= 0.0:
+			continue
+		var spot := wet_edge.lerp(end, float(i) / 12.0) + Vector2(i % 3 - 1, 1 - i % 2)
+		var rust := Color("bd5b2b") if i % 2 == 0 else Color("8d3e28")
+		draw_circle(spot, (2.5 + float(i % 3)) * growth, rust, true, -1.0, true)
 
 func _draw_electrolysis() -> void:
 	var running: bool = experiment.is_running()
@@ -115,28 +135,6 @@ func _draw_burner() -> void:
 			draw_circle(Vector2(135 + i * 17, y), 2, FRAME, true, -1, true)
 	if last_products.has("carbon_dioxide"):
 		_caption("CO₂", Vector2(223, 81))
-
-func _draw_furnace() -> void:
-	var running: bool = experiment.is_running()
-	var has_carbon: bool = inventory.sample.has("solid_carbon")
-	draw_rect(Rect2(89, 59, 127, 65), METAL)
-	draw_rect(Rect2(63, 76, 173, 30), Color("263843"))
-	draw_rect(Rect2(63, 76, 173, 30), FRAME, false, 2)
-	draw_line(Vector2(236, 91), Vector2(251, 91), METAL, 3, true)
-	draw_rect(Rect2(247, 71, 46, 40), Color("142631"))
-	_caption("O₂", Vector2(65, 67), 13)
-	draw_rect(Rect2(124, 97, 54, 4), FRAME)
-	if has_carbon:
-		var progress := clampf(elapsed / experiment.REACTION_DURATION, 0.0, 1.0) if running else 0.0
-		var sample_color := AMBER.lerp(Color("c9483e"), progress) if running else Color("56626d")
-		draw_rect(Rect2(133, 85 + progress * 4, 36 - progress * 14, 12 - progress * 4), sample_color)
-	if last_products.has("carbon_monoxide"):
-		_caption("CO", Vector2(252, 86), 13)
-	if last_products.has("carbon_dioxide"):
-		_caption("CO₂", Vector2(252, 102), 13)
-	if last_products.is_empty():
-		_caption("–", Vector2(262, 96), 13)
-
 func _bubbles(origin: Vector2, count: int, speed: float, height: float, tint: Color) -> void:
 	for i in count:
 		var rise := fmod(elapsed * speed + i * 9, height)

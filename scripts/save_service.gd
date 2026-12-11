@@ -8,6 +8,7 @@ const MAX_PORTIONS := 1000000000
 var path := "user://progress.json"
 var write_blocked := false
 var entry_stage := ""
+var field_position := Vector2.INF
 
 func snapshot(inventory: RefCounted, research: RefCounted) -> Dictionary:
 	var totals: Dictionary = inventory.stock.duplicate(true)
@@ -21,12 +22,18 @@ func snapshot(inventory: RefCounted, research: RefCounted) -> Dictionary:
 		"robot_weapon": inventory.robot_weapon,
 		"water_rifle_unlocked": inventory.water_rifle_unlocked,
 		"water_quest_started": inventory.water_quest_started,
+		"cart_quest_started": inventory.cart_quest_started,
+		"cart_delivery": inventory.cart_delivery.duplicate(),
 		"researched": research.researched.keys(),
 		"completed_experiments": research.completed_experiments.keys(),
 		"legacy_carbon_unlocked": research.legacy_carbon_unlocked,
 	}
 	if not entry_stage.is_empty():
 		data["entry_stage"] = entry_stage
+	if research.boss_wreck.is_finite():
+		data["boss_wreck"] = [research.boss_wreck.x, research.boss_wreck.y]
+	if field_position.is_finite():
+		data["field_position"] = [field_position.x, field_position.y]
 	return data
 
 func validate(value: Variant) -> Dictionary:
@@ -78,15 +85,27 @@ func validate(value: Variant) -> Dictionary:
 				return {}
 			completed[id] = true
 	var available := Catalog.unlocked_elements(catalog.progression, completed, legacy_carbon)
+	var boss_wreck := _read_position(value.get("boss_wreck"))
+	if boss_wreck.is_finite() and "C" not in available:
+		available.append("C")
 	for id in completed:
 		var required: String = catalog.experiments[id].get("requires_element", "")
 		if not required.is_empty() and required not in available:
 			return {}
+	var saved_entry: Variant = value.get("entry_stage", "")
+	var water_unlocked: bool = value.get("water_rifle_unlocked", false) == true
+	var cart_started: bool = water_unlocked and value.get("cart_quest_started", false) == true
+	var cart_delivery := {"H": 0, "O": 0, "water": 0}
+	var recorded_cart: Variant = value.get("cart_delivery", {})
+	if cart_started and recorded_cart is Dictionary:
+		for id in Inventory.CART_QUOTA:
+			var count: Variant = recorded_cart.get(id, 0)
+			if (count is int or count is float) and is_finite(float(count)):
+				cart_delivery[id] = int(clampf(float(count), 0.0, Inventory.CART_QUOTA[id]))
+	var shop_offers: Dictionary = catalog.shop_offers if Inventory.cart_quota_met(cart_delivery) else {}
 	for id in known:
-		if totals.get(id, 0) > 0 or researched.has(id):
-			for symbol in known[id].atoms:
-				if symbol not in available:
-					return {}
+		if (totals.get(id, 0) > 0 or researched.has(id)) and not Catalog.is_substance_available(known[id], available, shop_offers):
+			return {}
 	var module: Variant = value.get("robot_module", "")
 	if not module is String:
 		return {}
@@ -98,21 +117,31 @@ func validate(value: Variant) -> Dictionary:
 			return {}
 		if not researched.has(module):
 			module = ""
-	var saved_entry: Variant = value.get("entry_stage", "")
-	var water_unlocked: bool = value.get("water_rifle_unlocked", false) == true
 	var weapon := Inventory.WATER_RIFLE if water_unlocked and value.get("robot_weapon") == Inventory.WATER_RIFLE else Inventory.ATOM_RIFLE
 	return {
 		"inventory": totals,
 		"robot_module": module,
 		"robot_weapon": weapon,
 		"water_rifle_unlocked": water_unlocked,
+		"boss_wreck": boss_wreck,
 		"water_quest_started": water_unlocked or value.get("water_quest_started", false) == true,
+		"cart_quest_started": cart_started,
+		"cart_delivery": cart_delivery,
 		"researched": researched,
 		"available_elements": available,
 		"completed_experiments": completed,
 		"legacy_carbon_unlocked": legacy_carbon,
+		"field_position": _read_position(value.get("field_position")),
 		"entry_stage": saved_entry if saved_entry in ["tutorial", "collection"] else "",
 	}
+
+func _read_position(value: Variant) -> Vector2:
+	if not value is Array or value.size() != 2:
+		return Vector2.INF
+	for coordinate in value:
+		if not (coordinate is float or coordinate is int) or not is_finite(float(coordinate)):
+			return Vector2.INF
+	return Vector2(value[0], value[1])
 
 func _read(file_path: String) -> Variant:
 	var file := FileAccess.open(file_path, FileAccess.READ)

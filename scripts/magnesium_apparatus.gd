@@ -10,22 +10,33 @@ const STAND := Rect2(14, 14, 305, 278)
 const ATMOSPHERE := Rect2(331, 14, 215, 278)
 const METAL := Color("77939d")
 const FRAME := Color("bfced2")
+const TUBE_BOTTOM := Vector2(173, 160)
+const TUBE_MOUTH := Vector2(230, 94)
 
-var inventory: RefCounted
+var inventory: RefCounted:
+	set(value):
+		inventory = value
+		if sample_target != null:
+			sample_target.inventory = value
+			oxygen_target.inventory = value
 var experiment: RefCounted
-var magnesium_target: DropTarget
+var tutorial_mode := false
+var sample_target: DropTarget
 var oxygen_target: DropTarget
 var elapsed := 0.0
 
 func _ready() -> void:
-	magnesium_target = _add_target(TutorialContent.MAGNESIUM_ID)
-	oxygen_target = _add_target(TutorialContent.OXYGEN_ID)
+	var solid_ids: Array[String] = [TutorialContent.MAGNESIUM_ID]
+	if not tutorial_mode:
+		solid_ids.append_array(["Fe", "S", "solid_carbon"])
+	sample_target = _add_target(solid_ids)
+	oxygen_target = _add_target([TutorialContent.OXYGEN_ID])
 	resized.connect(_layout_targets)
 	_layout_targets()
 
-func _add_target(id: String) -> DropTarget:
+func _add_target(ids: Array[String]) -> DropTarget:
 	var target := DropTarget.new()
-	target.accepted_substance = id
+	target.accepted_substances = ids
 	target.inventory = inventory
 	target.portion_dropped.connect(portion_dropped.emit)
 	add_child(target)
@@ -41,38 +52,82 @@ func _viewport_scale() -> float:
 func _layout_targets() -> void:
 	var zoom := _viewport_scale()
 	var origin := (size - CANVAS_SIZE * zoom) / 2.0
-	magnesium_target.position = origin + STAND.position * zoom
-	magnesium_target.size = STAND.size * zoom
+	sample_target.position = origin + STAND.position * zoom
+	sample_target.size = STAND.size * zoom
 	oxygen_target.position = origin + ATMOSPHERE.position * zoom
 	oxygen_target.size = ATMOSPHERE.size * zoom
 	queue_redraw()
+
+func refresh() -> void:
+	oxygen_target.visible = _displayed_reaction() != "iron_sulfur_reaction"
+	queue_redraw()
+
+func _displayed_reaction() -> String:
+	var id: String = experiment.pending.get("id", experiment.result.get("id", ""))
+	if not id.is_empty():
+		return id
+	if tutorial_mode or inventory.sample.has(TutorialContent.MAGNESIUM_ID):
+		return "magnesium_combustion"
+	if inventory.sample.has("Fe") or inventory.sample.has("S"):
+		return "iron_sulfur_reaction"
+	if inventory.sample.has("solid_carbon"):
+		return "carbon_combustion"
+	return ""
 
 func _draw() -> void:
 	if inventory == null or experiment == null:
 		return
 	var zoom := _viewport_scale()
 	draw_set_transform((size - CANVAS_SIZE * zoom) / 2.0, 0.0, Vector2.ONE * zoom)
-	var magnesium: int = inventory.sample.get(TutorialContent.MAGNESIUM_ID, 0)
-	var oxygen: int = inventory.sample.get(TutorialContent.OXYGEN_ID, 0)
-	var glow: bool = experiment.is_glowing(inventory.sample)
-	var has_product: bool = inventory.outlets.has(TutorialContent.MAGNESIUM_OXIDE_ID)
+	var id := _displayed_reaction()
+	var uses_tube := id in ["iron_sulfur_reaction", "carbon_combustion", "carbon_incomplete"]
+	var running: bool = experiment.is_running()
+	var heating: bool = experiment.is_preheating() or experiment.mode == "heat"
+	var reacting := running and not heating
+	var products: Dictionary = inventory.outlets if tutorial_mode else experiment.result.get("products", {})
 	draw_style_box(UI.box(UI.PANEL, UI.EDGE, 14, 0), STAND)
-	draw_style_box(UI.box(UI.ACTIVE if oxygen > 0 else UI.PANEL, UI.ACCENT if oxygen > 0 else UI.EDGE, 14, 0), ATMOSPHERE)
 	_caption("Stojan", Vector2(31, 44), 18, UI.TEXT)
-	_caption("Mg  %d / 2" % magnesium, Vector2(31, 69), 15, UI.MUTED)
+	_draw_stand(uses_tube, heating or (reacting and id != "iron_sulfur_reaction"))
 
+	match id:
+		"magnesium_combustion":
+			_draw_magnesium(reacting, products.has(TutorialContent.MAGNESIUM_OXIDE_ID))
+		"iron_sulfur_reaction":
+			_draw_iron_sulfur(experiment.reaction_progress(), products.has("iron_sulfide"))
+		"carbon_combustion", "carbon_incomplete":
+			_draw_carbon(reacting)
+		_:
+			_caption("Miesto pre tuhú vzorku", Vector2(31, 69), 15, UI.MUTED)
+	if id == "iron_sulfur_reaction":
+		draw_style_box(UI.box(UI.PANEL, UI.EDGE, 14, 0), ATMOSPHERE)
+		_caption("Pozorovanie", Vector2(350, 44), 18, UI.TEXT)
+		if reacting:
+			_caption("Zmes žiari vlastným teplom.", Vector2(350, 151), 13, UI.MINT)
+		elif products.has("iron_sulfide"):
+			_caption("Vznikol čierny FeS.", Vector2(350, 151), 15, UI.MINT)
+		else:
+			_caption("Tuhá zmes železa a síry", Vector2(350, 151), 14, UI.MUTED)
+	else:
+		_draw_atmosphere(id, products)
+
+func _draw_stand(uses_tube: bool, flame: bool) -> void:
 	draw_line(Vector2(81, 80), Vector2(81, 243), METAL, 6, true)
 	draw_style_box(UI.box(METAL, METAL, 3, 0), Rect2(43, 241, 97, 8))
-	draw_line(Vector2(80, 90), Vector2(174, 90), METAL, 4, true)
+	var clamp_x := 216.0 if uses_tube else 174.0
+	draw_line(Vector2(80, 90), Vector2(clamp_x, 90), METAL, 4, true)
 	draw_circle(Vector2(81, 90), 7, FRAME, true, -1.0, true)
-	draw_line(Vector2(174, 90), Vector2(174, 100), FRAME, 5, true)
-	var flame: bool = experiment.mode == "heat" or glow
+	draw_line(Vector2(clamp_x, 90), Vector2(clamp_x, 108 if uses_tube else 100), FRAME, 5, true)
 	draw_style_box(UI.box(METAL.darkened(0.25), METAL, 4, 0), Rect2(146, 242, 56, 10))
 	draw_style_box(UI.box(METAL, FRAME, 3, 0), Rect2(165, 201, 18, 45))
 	if flame:
 		var tip := Vector2(174, 164 + sin(elapsed * 19.0) * 4.0)
 		draw_colored_polygon(PackedVector2Array([Vector2(161, 201), tip, Vector2(187, 201)]), Color("4e9fea"))
 		draw_colored_polygon(PackedVector2Array([Vector2(168, 201), tip.lerp(Vector2(174, 201), 0.40), Vector2(180, 201)]), Color("c4f1ff"))
+	_caption("Horák", Vector2(195, 234), 14, UI.MUTED)
+
+func _draw_magnesium(glow: bool, has_product: bool) -> void:
+	var magnesium: int = inventory.sample.get(TutorialContent.MAGNESIUM_ID, 0)
+	_caption("Mg  %d / 2" % magnesium, Vector2(31, 69), 15, UI.MUTED)
 	if magnesium > 0:
 		var end := Vector2(174, 132 if magnesium == 1 else 161)
 		if glow:
@@ -88,10 +143,63 @@ func _draw() -> void:
 		for i in 6:
 			draw_circle(Vector2(212 + 10 * i, 182 - 3 * (i % 3)), 5.0, Color("eaf1ee"), true, -1.0, true)
 		_caption("MgO", Vector2(224, 167), 16, UI.TEXT)
-	_caption("Horák", Vector2(195, 234), 14, UI.MUTED)
 
+func _draw_tube() -> Vector2:
+	var side := (TUBE_MOUTH - TUBE_BOTTOM).normalized().orthogonal()
+	var outline := PackedVector2Array([
+		TUBE_MOUTH + side * 11, TUBE_BOTTOM + side * 11,
+		TUBE_BOTTOM - side * 11, TUBE_MOUTH - side * 11,
+	])
+	draw_colored_polygon(outline, Color("263843"))
+	draw_polyline(outline, FRAME, 2.0, true)
+	draw_line(TUBE_MOUTH + side * 14, TUBE_MOUTH - side * 14, FRAME, 3.0, true)
+	return side
+
+func _draw_iron_sulfur(progress: float, finished: bool) -> void:
+	var iron: int = inventory.sample.get("Fe", 0)
+	var sulfur: int = inventory.sample.get("S", 0)
+	_caption("Fe  %d / 1     S  %d / 1" % [iron, sulfur], Vector2(31, 69), 15, UI.MUTED)
+	var side := _draw_tube()
+	for i in 10:
+		var iron_grain := i % 2 == 0
+		if not finished and (iron == 0 if iron_grain else sulfur == 0):
+			continue
+		var point := TUBE_BOTTOM.lerp(TUBE_MOUTH, 0.1 + float(i) * 0.056) + side * (i % 3 - 1) * 4
+		var phase := progress - float(i) * 0.084
+		var color := Color("aab6bd") if iron_grain else Color("efd05a")
+		if finished or phase > 0.22:
+			color = Color("10171b")
+		elif phase > 0.0:
+			color = Color("ffac4f").lerp(Color("cb512c"), phase / 0.22)
+			draw_circle(point, 8.0, Color(1.0, 0.47, 0.18, 0.20), true, -1.0, true)
+		draw_circle(point, 4.0, color, true, -1.0, true)
+
+func _draw_carbon(reacting: bool) -> void:
+	var carbon: int = inventory.sample.get("solid_carbon", 0)
+	_caption("C  %d" % carbon, Vector2(31, 69), 15, UI.MUTED)
+	var side := _draw_tube()
+	if carbon > 0:
+		var color := Color("d56942") if reacting else Color("56626d")
+		for i in 6:
+			var point := TUBE_BOTTOM.lerp(TUBE_MOUTH, 0.1 + float(i) * 0.05) + side * (i % 2 - 0.5) * 8
+			draw_circle(point, 4.5, color, true, -1.0, true)
+
+func _draw_atmosphere(id: String, products: Dictionary) -> void:
+	var oxygen: int = inventory.sample.get(TutorialContent.OXYGEN_ID, 0)
+	if products.has("carbon_monoxide") or products.has("carbon_dioxide"):
+		draw_style_box(UI.box(UI.PANEL, UI.EDGE, 14, 0), ATMOSPHERE)
+		_caption("Plynné produkty", Vector2(350, 44), 18, UI.TEXT)
+		var y := 130.0
+		for product in ["carbon_monoxide", "carbon_dioxide"]:
+			if products.has(product):
+				var formula: String = experiment.formulas[product]
+				_caption("%s × %d" % [formula, products[product]], Vector2(350, y), 19, UI.MINT)
+				y += 35.0
+		return
+	draw_style_box(UI.box(UI.ACTIVE if oxygen > 0 else UI.PANEL, UI.ACCENT if oxygen > 0 else UI.EDGE, 14, 0), ATMOSPHERE)
 	_caption("Atmosféra", Vector2(350, 44), 18, UI.TEXT)
-	_caption("O₂  %d / 1" % oxygen, Vector2(350, 69), 15, UI.MINT if oxygen > 0 else UI.MUTED)
+	var oxygen_count := "O₂  %d / 1" % oxygen if id == "magnesium_combustion" else "O₂  %d" % oxygen
+	_caption(oxygen_count, Vector2(350, 69), 15, UI.MINT if oxygen > 0 else UI.MUTED)
 	if oxygen > 0:
 		for i in 3:
 			var point := Vector2(370 + 45 * i, 152 + sin(float(i) * 2.2 + elapsed * 1.1) * 22.0)

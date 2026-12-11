@@ -10,6 +10,7 @@ const HelpDialog = preload("res://scripts/help_dialog.gd")
 const DiscoveryNotice = preload("res://scripts/discovery_notice.gd")
 const GarageScene = preload("res://scenes/robot_garage.tscn")
 const PauseMenu = preload("res://scripts/pause_menu.gd")
+const DebugMenu = preload("res://scripts/debug_menu.gd")
 const Abilities = preload("res://scripts/robot_abilities.gd")
 const Tutorial = preload("res://scripts/tutorial.gd")
 const TutorialContent = preload("res://scripts/tutorial_content.gd")
@@ -40,7 +41,14 @@ var screen: Control
 var preview_background: ColorRect
 var garage: Control
 var garage_origin: Control
+const ShopPage = preload("res://scripts/shop_page.gd")
+var shop_page: ShopPage
+var workspace_tabs: HBoxContainer
+var lab_tab: Button
+var garage_tab: Button
+var shop_tab: Button
 var pause_menu: Control
+var debug_menu: DebugMenu
 const AbilityIcon = preload("res://scripts/ability_icon.gd")
 var ability_label: Label
 var ability_icon: AbilityIcon
@@ -55,6 +63,8 @@ var tutorial_laboratory: TutorialLaboratory
 var health_status: VBoxContainer
 var health_hearts: Array[Label] = []
 var collection_over: ColorRect
+var boss_victory: ColorRect
+var boss_test_button: Button
 
 func _ready() -> void:
 	TranslationServer.set_locale("sk")
@@ -64,7 +74,10 @@ func _ready() -> void:
 		inventory.robot_module = loaded.data.get("robot_module", "")
 		inventory.robot_weapon = loaded.data.robot_weapon
 		inventory.water_rifle_unlocked = loaded.data.water_rifle_unlocked
+		research.boss_wreck = loaded.data.boss_wreck
 		inventory.water_quest_started = loaded.data.water_quest_started
+		inventory.cart_quest_started = loaded.data.cart_quest_started
+		inventory.cart_delivery = loaded.data.cart_delivery
 		research.researched = loaded.data.researched
 		research.completed_experiments = loaded.data.completed_experiments
 		research.legacy_carbon_unlocked = loaded.data.legacy_carbon_unlocked
@@ -158,7 +171,8 @@ func _ready() -> void:
 	laboratory.hide()
 	_build_map_controls(map_actions.help)
 	_build_collection_over()
-	_start_collection_map()
+	_build_boss_controls()
+	_start_collection_map(loaded.get("data", {}).get("field_position", Vector2.INF))
 	var notice_layer := CanvasLayer.new()
 	notice_layer.layer = 20
 	add_child(notice_layer)
@@ -197,6 +211,7 @@ func _ready() -> void:
 	garage.weapon_changed.connect(_robot_module_changed)
 	garage.return_requested.connect(_close_garage)
 	garage.new_collection_requested.connect(_new_collection)
+	_build_workspace_tabs()
 	var menu_layer := CanvasLayer.new()
 	menu_layer.layer = 30
 	add_child(menu_layer)
@@ -207,6 +222,12 @@ func _ready() -> void:
 	pause_menu.new_game_requested.connect(_request_new_game)
 	pause_menu.main_menu_requested.connect(_show_main_menu)
 	menu_layer.add_child(pause_menu)
+	if OS.is_debug_build():
+		debug_menu = DebugMenu.new()
+		debug_menu.open_requested.connect(_open_debug_menu)
+		debug_menu.skip_boss_requested.connect(_debug_skip_boss)
+		debug_menu.stock_requested.connect(_debug_add_stock)
+		menu_layer.add_child(debug_menu)
 	# Existing saves can contain portions that were never manually researched.
 	var owned: Dictionary = inventory.stock.duplicate(true)
 	for id in owned:
@@ -234,9 +255,12 @@ func _ready() -> void:
 		save_label.text = "Ukladá sa zásoba, objavy a pokusy; rozpracovaný zber a skladanie nie."
 
 func _process(delta: float) -> void:
+	_refresh_workspace_tabs()
 	if not map_page.visible:
 		return
+	_refresh_boss_test_button()
 	_update_water_marker()
+	_update_water_mission_label()
 	if water_toast_left > 0.0:
 		water_toast_left = maxf(0.0, water_toast_left - delta)
 		water_quest_toast.visible = water_toast_left > 0.0
@@ -248,6 +272,8 @@ func _process(delta: float) -> void:
 func _open_garage() -> void:
 	if garage.visible:
 		return
+	if shop_page.visible:
+		_open_laboratory_tab()
 	for page in [laboratory, preview_page, tutorial_laboratory, map_page]:
 		if is_instance_valid(page) and page.visible:
 			garage_origin = page
@@ -278,6 +304,74 @@ func _close_garage() -> void:
 	_sync_collection_controls()
 	tutorial.garage_closed(inventory.robot_module)
 
+func _build_workspace_tabs() -> void:
+	shop_page = ShopPage.new()
+	shop_page.configure(inventory, research.catalog)
+	shop_page.purchase_requested.connect(_buy_shop_element)
+	screen.add_child(shop_page)
+	shop_page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shop_page.hide()
+	var layer := CanvasLayer.new()
+	layer.layer = 28
+	add_child(layer)
+	var overlay := Control.new()
+	overlay.theme = UI.theme()
+	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(overlay)
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	workspace_tabs = UI.row(overlay, 8)
+	workspace_tabs.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	workspace_tabs.offset_left = -158
+	workspace_tabs.offset_right = 158
+	workspace_tabs.offset_top = 18
+	workspace_tabs.alignment = BoxContainer.ALIGNMENT_CENTER
+	lab_tab = _add_workspace_tab("Labák", _open_laboratory_tab)
+	garage_tab = _add_workspace_tab("Garáž", _open_garage)
+	shop_tab = _add_workspace_tab("Obchod", _open_shop_tab)
+	workspace_tabs.hide()
+
+func _add_workspace_tab(caption: String, action: Callable) -> Button:
+	var button := UI.button(workspace_tabs, caption)
+	button.custom_minimum_size = Vector2(96, 38)
+	button.toggle_mode = true
+	button.pressed.connect(action)
+	return button
+
+func _refresh_workspace_tabs() -> void:
+	var in_lab := laboratory.visible
+	var in_shop := shop_page.visible
+	var in_garage := garage.visible and garage_origin == laboratory
+	workspace_tabs.visible = not tutorial_active and (in_lab or in_shop or in_garage)
+	discovery_notice.offset_top = 64 if workspace_tabs.visible else 16
+	shop_tab.visible = inventory.shop_unlocked()
+	garage_tab.disabled = laboratory.experiment.is_running()
+	shop_tab.disabled = garage_tab.disabled
+	lab_tab.set_pressed_no_signal(in_lab)
+	garage_tab.set_pressed_no_signal(in_garage)
+	shop_tab.set_pressed_no_signal(in_shop)
+
+func _open_laboratory_tab() -> void:
+	if garage.visible and garage_origin == laboratory:
+		_close_garage()
+	elif shop_page.visible:
+		shop_page.hide()
+		laboratory.show()
+
+func _open_shop_tab() -> void:
+	if not inventory.shop_unlocked() or laboratory.experiment.is_running():
+		return
+	_open_laboratory_tab()
+	if laboratory.visible:
+		laboratory.hide()
+		shop_page.refresh()
+		shop_page.show()
+
+func _buy_shop_element(id: String) -> void:
+	if shop_page.visible and inventory.buy(id):
+		shop_page.refresh()
+		laboratory.refresh()
+		_save_progress()
+
 func _robot_module_changed() -> void:
 	collection_map.robot_module = inventory.robot_module
 	collection_map.robot_weapon = inventory.robot_weapon
@@ -288,7 +382,7 @@ func _robot_module_changed() -> void:
 		_save_progress()
 
 func _sync_collection_controls() -> void:
-	collection_map.controls_blocked = garage.visible or tutorial.is_blocking() or laboratory.discovery.visible or map_help.visible
+	collection_map.controls_blocked = garage.visible or tutorial.is_blocking() or laboratory.discovery.visible or map_help.visible or boss_victory.visible
 
 func _tutorial_blocking_changed(_blocked: bool) -> void:
 	_sync_collection_controls()
@@ -300,7 +394,66 @@ func _tutorial_blocking_changed(_blocked: bool) -> void:
 func _open_menu() -> void:
 	pause_menu.open()
 
+func _open_debug_menu() -> void:
+	if tutorial_active or get_tree().paused:
+		return
+	_prepare_menu()
+	debug_menu.open(inventory, research)
+
+func _debug_skip_boss() -> void:
+	if research.boss_wreck.is_finite():
+		return
+	collection_map.start_boss()
+	if is_instance_valid(collection_map.boss):
+		collection_map.boss.receive_hit(collection_map.boss.hp)
+		debug_menu.refresh("Boss preskočený. Uhlík je odomknutý.")
+
+func _debug_add_stock(item: Dictionary, amount: int) -> void:
+	var id: String = item.id
+	var total: int = inventory.stock[id] + inventory.sample.get(id, 0) + inventory.outlets.get(id, 0)
+	var added := clampi(amount, 0, SaveService.MAX_PORTIONS - total)
+	if added == 0:
+		debug_menu.refresh("Zásoba dosiahla limit.")
+		return
+	if "C" in item.atoms and "C" not in research.available_elements:
+		# Preserve the independent carbon unlock in the existing save format.
+		research.legacy_carbon_unlocked = true
+		research.unlock_carbon()
+		_refresh_carbon_progress()
+	if not inventory.shop_unlocked() and item.atoms.any(func(symbol): return inventory.shop_offers.has(symbol)):
+		_debug_unlock_shop()
+	inventory.credit({id: added})
+	_discover_products({id: added}, false)
+	laboratory.refresh()
+	shop_page.refresh()
+	if garage.visible:
+		garage._sync_cards()
+		garage._refresh()
+	_refresh_workspace_tabs()
+	_refresh_boss_test_button()
+	_save_progress()
+	debug_menu.refresh("Pridané: %s × %d" % [item.display_formula, added])
+
+func _debug_unlock_shop() -> void:
+	inventory.water_rifle_unlocked = true
+	inventory.water_quest_started = true
+	inventory.cart_quest_started = true
+	inventory.cart_delivery.merge(Inventory.CART_QUOTA, true)
+	collection_map.water_rifle_unlocked = true
+	collection_map.water_quest_started = true
+	collection_map.cart_quest_started = true
+	var mission = collection_map.water_mission
+	if is_instance_valid(mission) and not mission.delivered:
+		mission.complete()
+	var cart = collection_map.cart_mission
+	if is_instance_valid(cart):
+		cart.started = true
+		cart.queue_redraw()
+	_update_water_mission_label()
+	_update_water_marker()
+
 func _show_main_menu() -> void:
+	_save_progress()
 	var tree := get_tree()
 	if tree.change_scene_to_file(TITLE_SCENE) == OK:
 		tree.paused = false
@@ -340,18 +493,23 @@ func _show_map_help() -> void:
 	if tutorial_active:
 		map_help.open("Zber atómov", "\n\n".join([movement, shooting, hazard, "Riaď sa cieľom cvičenia. Keď máš tri O, klikni na K skladaniu."]))
 		return
-	hazard += " Zásah robota stojí jedno srdce. Zelený kríž obnoví srdce a modré vrecko opraví trhliny. Gama častice postupne pribúdajú a zrýchľujú."
+	hazard += " Zásah robota stojí jedno srdce. Zelený kríž obnoví srdce a modré vrecko opraví trhliny. Gama častice postupne pribúdajú. Zrýchľujú iba počas súboja s bossom."
 	var gear := "V Menu → Robot potiahni odomknutú schopnosť do slotu. Použi ju medzerníkom. Kruh okolo ikony ukazuje čas do ďalšieho použitia."
-	var water := "Po objavení H₂O sa pri značke ? priblíž k robotovi. Nazbieraj 2 H a 1 O. V kruhu Vodná stanica klikni ľavým tlačidlom a voda poletí k robotovi. Ak ju rozbije gama častica, môžeš poslať ďalšiu. Po doručení v garáži klikni na kartu Vodná puška. Každý výstrel spotrebuje 2 H a 1 O z vrecka."
+	var water := "Po objavení H₂O sa pri značke ? priblíž k robotovi. Vystreľ dva H a jeden O do vnútorného kruhu vodnej stanice. Keď sa poskladajú, vojdi do stanice a ľavým klikom pošli hotovú vodu k robotovi. Ak ju rozbije gama častica, môžeš poslať ďalšiu. Po doručení v garáži potiahni kartu Vodná puška do slotu zbrane. Každý výstrel spotrebuje 2 H a 1 O z vrecka."
 	var goal := "Naraz unesieš %d atómov. Keď máš potrebné atómy, klikni na K skladaniu." % collection_map.capacity
 	map_help.open("Zber atómov", "\n\n".join([movement, shooting, hazard, gear, water, goal]))
 
 func _request_new_game() -> void:
 	reset_confirmation.popup_centered(Vector2i(540, 180))
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and is_node_ready():
+		_save_progress()
+
 func _save_progress() -> void:
 	if not persistence_enabled:
 		return
+	save_service.field_position = collection_map.collector.position if not tutorial_active and collection_map.lives > 0 else Vector2.INF
 	var success: bool = save_service.save_progress(inventory, research)
 	save_label.text = "Uložené · rozpracovaný zber a skladanie sa neukladajú" if success else "Uloženie zlyhalo · pokrok zatiaľ iba v tejto hre"
 	if success and tutorial_active:
@@ -363,13 +521,17 @@ func _reset_game() -> void:
 	var fresh_inventory = Inventory.new()
 	var fresh_research = Research.new()
 	var previous_entry: String = save_service.entry_stage
+	var previous_position: Vector2 = save_service.field_position
 	save_service.entry_stage = "tutorial"
+	save_service.field_position = Vector2.INF
 	if persistence_enabled and not save_service.reset_progress(fresh_inventory, fresh_research):
 		save_service.entry_stage = previous_entry
+		save_service.field_position = previous_position
 		save_label.text = "Reset sa nepodarilo uložiť. Aktuálna hra ostáva zachovaná."
 		return
 	inventory = fresh_inventory
 	research = fresh_research
+	shop_page.inventory = inventory
 	water_toast_left = 0.0
 	water_quest_toast.hide()
 	discovery_notice.clear()
@@ -493,11 +655,11 @@ func _finish_tutorial(practice_blink := false) -> void:
 func _new_collection() -> void:
 	if garage.visible and garage_origin == laboratory and not laboratory.experiment.is_running():
 		_close_garage()
-		_start_new_collection()
+		_start_new_collection(collection_map.collector.position)
 	elif map_page.visible and collection_over.visible:
 		_start_new_collection()
 
-func _start_new_collection() -> void:
+func _start_new_collection(starting_position := Vector2.INF) -> void:
 	if is_instance_valid(tutorial_laboratory):
 		screen.remove_child(tutorial_laboratory)
 		tutorial_laboratory.queue_free()
@@ -506,6 +668,7 @@ func _start_new_collection() -> void:
 	laboratory.close_dialogs()
 	inventory.return_sample()
 	laboratory.hide()
+	shop_page.hide()
 	reward_claimed = false
 	assembly_atoms.clear()
 	var remaining: float = collection_map.ability_cooldown
@@ -518,12 +681,13 @@ func _start_new_collection() -> void:
 	_build_preview(screen)
 	map_page.show()
 	collection_over.hide()
-	_start_collection_map(remaining, cooldown_total)
+	boss_victory.hide()
+	_start_collection_map(starting_position, remaining, cooldown_total)
 	if tutorial_active:
 		tutorial.start_collection(collection_map)
 	_save_progress()
 
-func _start_collection_map(remaining := 0.0, cooldown_total := Abilities.COOLDOWN) -> void:
+func _start_collection_map(starting_position := Vector2.INF, remaining := 0.0, cooldown_total := Abilities.COOLDOWN) -> void:
 	health_status.visible = not tutorial_active
 	ammo_selector.visible = not tutorial_active
 	ability_icon.get_parent().visible = not tutorial_active
@@ -534,23 +698,32 @@ func _start_collection_map(remaining := 0.0, cooldown_total := Abilities.COOLDOW
 	collection_map.water_rifle_unlocked = inventory.water_rifle_unlocked
 	collection_map.water_recipe_known = research.researched.has("water")
 	collection_map.water_quest_started = inventory.water_quest_started
+	collection_map.cart_quest_started = inventory.cart_quest_started
+	collection_map.cart_delivery = inventory.cart_delivery
 	collection_map.ability_cooldown = remaining
 	collection_map.ability_cooldown_total = cooldown_total
 	collection_map.available_elements = research.available_elements.duplicate()
 	collection_map.tutorial_mode = tutorial_active
+	collection_map.starting_position = starting_position
 	collection_map.cargo_changed.connect(_update_cargo)
 	collection_map.collection_finished.connect(_show_handoff)
 	collection_map.health_changed.connect(_update_health)
 	collection_map.robot_destroyed.connect(_show_collection_over)
 	collection_map.water_rifle_earned.connect(_unlock_water_rifle)
 	collection_map.water_quest_accepted.connect(_accept_water_quest)
+	collection_map.cart_quest_accepted.connect(_accept_cart_quest)
+	collection_map.cart_delivery_changed.connect(_update_cart_delivery)
+	collection_map.boss_defeated.connect(_finish_boss)
 	add_child(collection_map)
+	if research.boss_wreck.is_finite():
+		collection_map.start_boss(research.boss_wreck)
+	_refresh_boss_test_button()
 	_update_water_mission_label()
 
 func _unlock_water_rifle() -> void:
 	inventory.water_rifle_unlocked = true
 	_update_water_mission_label()
-	_show_water_toast("Vodná puška odomknutá\nNasaď ju kliknutím v Menu → Robot.")
+	_show_water_toast("Vodná puška odomknutá\nNasaď ju potiahnutím do slotu v Menu → Robot.")
 	_save_progress()
 
 func _accept_water_quest() -> void:
@@ -559,19 +732,38 @@ func _accept_water_quest() -> void:
 	_show_water_toast("Nová úloha\nPomôž robotovi")
 	_save_progress()
 
+func _accept_cart_quest() -> void:
+	inventory.cart_quest_started = true
+	_update_water_mission_label()
+	_show_water_toast("Nová úloha\nNaplň vozík")
+	_save_progress()
+
+func _update_cart_delivery() -> void:
+	_update_water_mission_label()
+	if inventory.shop_unlocked():
+		_show_water_toast("Úloha splnená\nObchod odomknutý")
+	_save_progress()
+
 func _update_water_mission_label() -> void:
 	var mission = collection_map.water_mission
+	if inventory.water_rifle_unlocked and not inventory.shop_unlocked() and not tutorial_active:
+		water_mission_label.show()
+		var counts: Dictionary = inventory.cart_delivery
+		water_mission_label.text = "Naplň vozík\n%d/2 H  ·  %d/2 O  ·  %d/2 H₂O" % [counts.H, counts.O, counts.water] if inventory.cart_quest_started else "Pri značke ? nájdeš robota s vozíkom."
+		return
 	water_mission_label.visible = is_instance_valid(mission) and mission.available and not mission.delivered
 	if not water_mission_label.visible:
 		return
 	if not mission.quest_started:
 		water_mission_label.text = "Pri značke ? sa priblíž k robotovi."
 		return
-	var counts := {"H": 0, "O": 0}
-	for atom in collection_map.cargo:
-		if counts.has(atom.element):
-			counts[atom.element] += 1
-	water_mission_label.text = "Pomôž robotovi\nVoda zo stanice: 2 H + 1 O (%d/2 H, %d/1 O).\nV kruhu H₂O klikni ľavým tlačidlom." % [mini(counts.H, 2), mini(counts.O, 1)]
+	if mission.has_prepared_water():
+		water_mission_label.text = "Pomôž robotovi\nVojdi do stanice a ľavým klikom pošli vodu."
+		return
+	var hydrogen := int(mission.ingredients[1] != null) + int(mission.ingredients[2] != null)
+	var oxygen := int(mission.ingredients[0] != null)
+	water_mission_label.text = "Pomôž robotovi\nVystreľ atómy do stanice: %d/2 H, %d/1 O." % [hydrogen, oxygen]
+
 
 func _build_water_quest_hud() -> void:
 	water_quest_marker = UI.label(map_page, "", 30, Color("f6c563"), true)
@@ -597,17 +789,28 @@ func _show_water_toast(message: String) -> void:
 
 func _update_water_marker() -> void:
 	var mission = collection_map.water_mission
-	water_quest_marker.visible = is_instance_valid(mission) and mission.available and not mission.delivered
-	if not water_quest_marker.visible:
+	var cart = collection_map.cart_mission
+	var target: Vector2
+	var marker: String
+	var marker_offset := Vector2.UP * 74.0
+	if is_instance_valid(mission) and mission.available and not mission.delivered:
+		target = mission.station if mission.quest_started else mission.receiver
+		marker = "!" if mission.quest_started else "?"
+		if mission.quest_started:
+			marker_offset = Vector2(70, -53)
+	elif is_instance_valid(cart) and not inventory.shop_unlocked():
+		target = cart.position + (cart.cart_offset if cart.started else Vector2.ZERO)
+		marker = "!" if cart.started else "?"
+	else:
+		water_quest_marker.hide()
 		return
-	var looking_for_water: bool = mission.quest_started
-	var target: Vector2 = mission.station if looking_for_water else mission.receiver
-	var destination: Vector2 = collection_map.get_global_transform_with_canvas() * (target + Vector2.UP * 74.0)
+	water_quest_marker.show()
+	var destination: Vector2 = collection_map.get_global_transform_with_canvas() * (target + marker_offset)
 	var center := map_page.size * 0.5
 	var travel := destination - center
 	var half_bounds := (center - Vector2(92, 111)).max(Vector2.ONE)
 	var ratio := maxf(absf(travel.x) / half_bounds.x, absf(travel.y) / half_bounds.y)
-	water_quest_marker.text = "!" if looking_for_water else "?"
+	water_quest_marker.text = marker
 	water_quest_marker.position = center + travel / maxf(1.0, ratio) - water_quest_marker.custom_minimum_size * 0.5
 
 func _update_health(lives: int) -> void:
@@ -633,11 +836,72 @@ func _build_collection_over() -> void:
 	retry.pressed.connect(_new_collection)
 	collection_over.hide()
 
+func _build_boss_controls() -> void:
+	boss_test_button = UI.button(map_page, "SPUSTIŤ BOSSA")
+	boss_test_button.name = "TestBoss"
+	boss_test_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	boss_test_button.offset_left = -158
+	boss_test_button.offset_right = -20
+	boss_test_button.offset_top = 82
+	boss_test_button.offset_bottom = 116
+	boss_test_button.pressed.connect(func():
+		if _can_start_boss() and map_page.visible and not collection_map.controls_blocked:
+			collection_map.start_boss()
+			_refresh_boss_test_button()
+	)
+	boss_victory = ColorRect.new()
+	boss_victory.color = Color(0.035, 0.07, 0.10, 0.64)
+	boss_victory.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	map_page.add_child(boss_victory)
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	boss_victory.add_child(center)
+	var contents := UI.column(UI.panel(center, UI.PANEL, 26, 22), 14)
+	var title := UI.label(contents, "GRATULUJEME!", 28, UI.MINT, true)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var message := UI.label(contents, "Prešiel si demo verziu hry!", 18, UI.TEXT)
+	message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var reward := UI.label(contents, "NA MAPE JE NOVÝ PRVOK C", 17, Color("f6c563"), true)
+	reward.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var actions := UI.row(contents, 10)
+	var exit_button := UI.button(actions, "Ukončiť hru")
+	exit_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	exit_button.pressed.connect(func(): get_tree().quit())
+	var continue_button := UI.button(actions, "Pokračovať")
+	continue_button.name = "ContinueAfterBoss"
+	continue_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UI.primary(continue_button)
+	continue_button.pressed.connect(func():
+		boss_victory.hide()
+		_sync_collection_controls()
+	)
+	boss_victory.hide()
+
+func _can_start_boss() -> bool:
+	return not tutorial_active and collection_map.active and inventory.has_boss_elements() and not is_instance_valid(collection_map.boss)
+
+func _refresh_boss_test_button() -> void:
+	boss_test_button.visible = _can_start_boss()
+
+func _finish_boss(at: Vector2) -> void:
+	research.record_boss_defeat(at)
+	_refresh_carbon_progress()
+	boss_victory.visible = map_page.visible and collection_map.active
+	_sync_collection_controls()
+	_save_progress()
+
+func _refresh_carbon_progress() -> void:
+	collection_map.unlock_field_carbon()
+	preview_page.board.graph.configure_elements(research.available_elements)
+	preview_page.configure_goals(research)
+	laboratory.refresh()
+
 func _show_collection_over() -> void:
 	tutorial.stop()
 	finish_button.disabled = true
 	map_help.hide()
 	collection_over.show()
+	_save_progress()
 
 func _update_cargo(atoms: Array[Dictionary], capacity: int) -> void:
 	ammo_selector.update_ammo(collection_map.ammo_types, collection_map.ammo_index)

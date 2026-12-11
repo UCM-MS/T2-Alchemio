@@ -38,14 +38,31 @@ func run() -> void:
 	garage.cards.get_node("hydrogen_peroxide").pressed.emit()
 	check(garage.detail_name.text == "Odrazový impulz" and garage.tiles.hydrogen_peroxide.icon.locked, "Peroxide displays its barrier ability behind a discovery lock")
 	garage.cards.get_node("water").pressed.emit()
-	check(garage.detail_name.text == "Vodná bublina", "Water displays the bubble projectile")
+	check(garage.detail_name.text == "Hák", "H₂O displays the hook")
+	garage.cards.get_node("hydrogen").pressed.emit()
+	check(garage.detail_name.text == "Vodná bublina", "H₂ displays the bubble projectile")
 	check(garage.weapon_buttons.size() == 2 and garage.weapon_buttons.water_rifle.disabled and garage.weapon_slot_label.text == "Obyčajná puška", "The separate weapon slot starts with the atom rifle and shows a locked water rifle")
+	var water_card: Button = garage.weapon_buttons.water_rifle
+	var weapon_drag := {"garage": garage, "weapon_id": "water_rifle"}
+	check(garage.weapon_icons.water_rifle.locked and garage._drag_weapon(Vector2.ZERO, "water_rifle", water_card) == null, "A locked rifle displays a padlock and cannot be dragged")
+	game.inventory.water_rifle_unlocked = true
+	garage._refresh()
+	check(not garage.weapon_icons.water_rifle.locked and not garage._can_drop_module(Vector2.ZERO, weapon_drag), "An unlocked rifle can only go into the weapon slot")
+	check(not garage._can_drop_weapon(Vector2.ZERO, {"garage": garage, "id": "hydrogen"}), "The weapon slot rejects ability cards")
+	water_card.pressed.emit()
+	check(game.inventory.robot_weapon == "atom_rifle", "Clicking the rifle card does not equip it")
+	await drag_to_slot(water_card, garage.weapon_slot)
+	check(game.inventory.robot_weapon == "water_rifle" and garage.robot.water_cannon_equipped, "Dropping the water rifle equips it and updates the robot")
+	await drag_to_slot(garage.weapon_buttons.atom_rifle, garage.weapon_slot)
+	check(game.inventory.robot_weapon == "atom_rifle" and not garage.robot.water_cannon_equipped, "The original rifle can be dragged back into the slot")
+	game.inventory.water_rifle_unlocked = false
+	garage._refresh()
 	var drag := {"garage": garage, "id": "H"}
 	check(arena.controls_blocked and not garage._can_drop_module(Vector2.ZERO, drag), "The garage pauses collection and rejects an atom")
 	drag.id = "hydrogen"
-	var hook_card: Button = garage.cards.get_node("hydrogen")
+	var bubble_card: Button = garage.cards.get_node("hydrogen")
 	check(not garage._can_drop_module(Vector2.ZERO, drag) and garage.tiles.hydrogen.icon.locked, "An undiscovered molecule displays a lock")
-	check(garage._drag_ability(Vector2.ZERO, "hydrogen", hook_card) == null, "A locked card cannot start a drag")
+	check(garage._drag_ability(Vector2.ZERO, "hydrogen", bubble_card) == null, "A locked card cannot start a drag")
 	check(not game.inventory.equip_robot_module("oxygen", game.research.researched), "Stock alone does not unlock an ability")
 	game.research.discover("hydrogen")
 	game.research.discover("oxygen")
@@ -53,7 +70,7 @@ func run() -> void:
 	garage._refresh()
 	check(garage._can_drop_module(Vector2.ZERO, drag) and not garage.tiles.hydrogen.icon.locked, "A discovered molecule is available without stock")
 	await process_frame
-	await drag_to_slot(hook_card, garage.slot)
+	await drag_to_slot(bubble_card, garage.slot)
 	check(game.inventory.robot_module == "hydrogen" and game.inventory.stock.hydrogen == 0, "Equipping the unlocked ability consumes no stock")
 	var save: Dictionary = game.save_service.snapshot(game.inventory, game.research)
 	var restored: Dictionary = game.save_service.validate(JSON.parse_string(JSON.stringify(save)))
@@ -74,7 +91,7 @@ func run() -> void:
 	check(game.inventory.equip_robot_module("hydrogen_peroxide", game.research.researched), "Barrier equips")
 	restored = game.save_service.validate(game.save_service.snapshot(game.inventory, game.research))
 	check(restored.get("robot_module") == "hydrogen_peroxide", "A modern save restores the barrier")
-	game.inventory.equip_robot_module("hydrogen", game.research.researched)
+	await drag_to_slot(garage.cards.get_node("water"), garage.slot)
 	garage.back_button.pressed.emit()
 	check(not arena.controls_blocked and game.map_page.visible, "Closing the garage restores the same collection")
 
@@ -89,7 +106,7 @@ func run() -> void:
 	check(arena.collector.hook_equipped and not arena.collector.hook_casting, "Equipped hook displays the resting hand")
 	check(arena.activate_ability() and arena.ability_cooldown == 2.5, "Hook starts a 2.5-second cooldown")
 	game._process(0.0)
-	check(game.ability_icon.module_id == "hydrogen" and game.ability_icon.seconds == 2.5 and game.ability_icon.remaining_fraction == 1.0, "Hook timer starts with a fully shaded icon")
+	check(game.ability_icon.module_id == "water" and game.ability_icon.seconds == 2.5 and game.ability_icon.remaining_fraction == 1.0, "Hook timer starts with a fully shaded icon")
 	check(not arena.activate_ability(), "Cannot cast twice during cooldown")
 	arena._advance_hook(0.25)
 	check(arena.hook_target == null and arena.hook_tip.distance_to(arena.collector.position) < 120.0, "The hand extends gradually")
@@ -264,6 +281,25 @@ func run() -> void:
 	garage.next_button.pressed.emit()
 	check(game.map_page.visible and not garage.visible and game.collection_map != arena, "New collection from the garage opens a fresh map")
 	check(game.collection_map.robot_module == "oxygen" and game.inventory.stock.oxygen == 1, "The run receives the equipped module and the laboratory returns the sample to stock")
+
+	game.research.record_boss_defeat(Vector2(1000, 800))
+	game._open_garage()
+	await process_frame
+	check(garage.tiles.size() == Abilities.MODULES.size() and garage.page_count > 1, "Unlocking C reveals all carbon ability cards across pages")
+	for id in Abilities.MODULES:
+		check(garage.tiles.has(id), "The garage exposes every supported ability after unlocking C")
+	var methane_card: Button = garage.tiles.methane.button
+	check(garage.tiles.methane.icon.locked and garage._drag_ability(Vector2.ZERO, "methane", methane_card) == null, "Carbon cards remain locked until their molecule is discovered")
+	game.research.discover("methane")
+	garage._refresh()
+	for page in garage.page_count:
+		if methane_card.visible:
+			break
+		garage.next_cards.pressed.emit()
+	await process_frame
+	check(methane_card.is_visible_in_tree() and not garage.tiles.methane.icon.locked, "Paging reaches the unlocked methane card")
+	await drag_to_slot(methane_card, garage.slot)
+	check(game.inventory.robot_module == "methane" and game.collection_map.robot_module == "methane", "An unlocked carbon ability equips through the garage")
 
 	for failure in failures:
 		push_error(failure)

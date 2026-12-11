@@ -12,6 +12,7 @@ var atoms: Array[Atom] = []
 var offsets := PackedVector2Array()
 var bonds: Array[bool] = [true, true]
 var drift_speed := DRIFT_SPEED
+var fired_by_rifle := false
 var break_in := -1.0
 var direction := Vector2.RIGHT
 var speed := 0.0

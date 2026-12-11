@@ -2,14 +2,14 @@ extends Control
 
 const UI = preload("res://scripts/workspace_ui.gd")
 const ART_PATHS := {
-	"hydrogen": "res://assets/hook_ability.png",
+	"water": "res://assets/hook_ability.png",
 	"hydrogen_peroxide": "res://assets/water_pulse.png",
 	"oxygen": "res://UI_Concepts/Blink_Ability.png",
 	"methane": "res://UI_Concepts/Dash_Ability.png",
 }
 const COLORS := {
-	"hydrogen": Color("c188ff"), "carbon_monoxide": Color("d699fa"),
-	"oxygen": Color("58d8ff"), "ethanol": Color("7af1c6"), "water": Color("82ebdb"),
+	"water": Color("c188ff"), "carbon_monoxide": Color("d699fa"),
+	"oxygen": Color("58d8ff"), "ethanol": Color("7af1c6"), "hydrogen": Color("82ebdb"),
 	"hydrogen_peroxide": Color("ef9bff"),
 	"carbon_dioxide": Color("ffbe70"), "methane": Color("ffc477"),
 	"methanol": Color("68edd2"), "formic_acid": Color("f49de9"), "acetic_acid": Color("ff968d"),
@@ -72,10 +72,7 @@ func _draw() -> void:
 		_draw_symbol(accent)
 		draw_set_transform(Vector2.ZERO)
 	if locked:
-		draw_circle(center, radius, Color(0.02, 0.05, 0.09, 0.76), true, -1.0, true)
-		var lock_color := Color("e1e9f4")
-		draw_arc(center + Vector2(0, -2), 5, PI, TAU, 16, lock_color, 2, true)
-		draw_rect(Rect2(center + Vector2(-7, -2), Vector2(14, 11)), lock_color)
+		UI.draw_icon_lock(self, center, radius)
 	elif remaining_fraction > 0.0:
 		var shade := Color(0.025, 0.045, 0.085, 0.72)
 		if remaining_fraction >= 0.999:
@@ -111,7 +108,7 @@ func _draw_symbol(color: Color) -> void:
 			for i in 4:
 				var direction := Vector2.from_angle(i * PI / 2.0)
 				draw_line(direction * (radius + 2), direction * (radius + 7), color, 2.0, true)
-		"water":
+		"hydrogen":
 			for bubble: Vector3 in [Vector3(-10, 7, 10), Vector3(9, -8, 12), Vector3(12, 14, 5)]:
 				var center := Vector2(bubble.x, bubble.y)
 				draw_circle(center, bubble.z, Color(color, 0.18), true, -1.0, true)

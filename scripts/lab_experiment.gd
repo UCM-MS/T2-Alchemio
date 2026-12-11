@@ -12,12 +12,14 @@ var instrument_id := "burner"
 var instrument: Dictionary:
 	get: return catalog.instruments[instrument_id]
 var available_elements: Array[String] = ["H", "O"]
+var shop_unlocked := false
 var result := {}
 var pending := {}
 var temperature := INITIAL_TEMPERATURE
 var mode := "off"
 var boiling := false
 var time_remaining := 0.0
+var warmup_remaining := 0.0
 
 func _init() -> void:
 	for substance in AlphaCatalog.stock_items(catalog):
@@ -43,14 +45,31 @@ func reset() -> void:
 	mode = "off"
 	boiling = false
 	time_remaining = 0.0
+	warmup_remaining = 0.0
 	pending.clear()
 	result.clear()
 
 func is_running() -> bool:
 	return time_remaining > 0.0
 
+func is_preheating() -> bool:
+	return warmup_remaining > 0.0
+
+func heat_level() -> float:
+	if not is_running():
+		return 0.0
+	var warmup := float(catalog.experiments[pending.id].get("warmup", 0.0))
+	return 1.0 - warmup_remaining / warmup if warmup > 0.0 else 1.0
+
+func reaction_progress() -> float:
+	if pending.is_empty():
+		return 0.0 if result.is_empty() else 1.0
+	var duration := float(catalog.experiments[pending.id].get("duration", REACTION_DURATION))
+	return 1.0 - time_remaining / duration
+
 func is_available(tool: Dictionary) -> bool:
-	return not tool.has("requires_element") or tool.requires_element in available_elements
+	return not tool.has("requires_element") or tool.requires_element in available_elements \
+		or (tool.get("unlocks_with_shop", false) and shop_unlocked)
 
 func can_heat_water(sample: Dictionary) -> bool:
 	return instrument_id == "beaker" and sample.size() == 1 and sample.get("water", 0) > 0
@@ -64,10 +83,10 @@ func set_mode(value: String, sample: Dictionary) -> void:
 func prepare(action: String, sample: Dictionary) -> Dictionary:
 	if action not in instrument.actions or not is_available(instrument) or not is_available(catalog.actions[action]):
 		return {"issue": "Tento nástroj nie je dostupný."}
-	if action == "furnace":
+	if action == "heat_sample" and sample.has("solid_carbon"):
 		return _plan_carbon(sample)
 	if sample.is_empty():
-		return {"issue": "Najprv vlož vzorku."}
+		return {"issue": catalog.actions[action].get("instruction", "Najprv vlož vzorku.")}
 	var candidates: Array[Dictionary] = []
 	for id in catalog.experiments:
 		var recipe: Dictionary = catalog.experiments[id]
@@ -81,8 +100,10 @@ func prepare(action: String, sample: Dictionary) -> Dictionary:
 		if compatible:
 			candidates.append({"id": id, "recipe": recipe})
 	if candidates.is_empty():
-		return {"issue": "Táto vzorka sa na zvolený postup nehodí."}
+		return {"issue": catalog.actions[action].get("instruction", "Táto vzorka sa na zvolený postup nehodí.")}
 	if candidates.size() > 1:
+		if action == "heat_sample":
+			return {"issue": "Ku kyslíku pridaj tuhý uhlík (C) alebo horčík (Mg)."}
 		return {"issue": "Pridaj jeden druh plynného paliva."}
 	var candidate: Dictionary = candidates[0]
 	var shortage := {}
@@ -95,11 +116,13 @@ func prepare(action: String, sample: Dictionary) -> Dictionary:
 	return {"id": candidate.id, "consumed": candidate.recipe.reactants, "products": candidate.recipe.products}
 
 func _plan_carbon(sample: Dictionary) -> Dictionary:
+	if not is_available(catalog.experiments.carbon_combustion):
+		return {"issue": "Najprv odomkni uhlík (C)."}
 	var carbon: int = sample.get("solid_carbon", 0)
 	var oxygen: int = sample.get("oxygen", 0)
 	var supported_count := int(carbon > 0) + int(oxygen > 0)
 	if sample.size() > supported_count:
-		return {"issue": "Pec v tejto etape spracúva tuhý uhlík s kyslíkom."}
+		return {"issue": "Pri spaľovaní uhlíka použi iba tuhý uhlík a kyslík."}
 	if carbon <= 0 or oxygen <= 0:
 		return {"issue": "Vlož tuhý uhlík (C) a kyslík (O₂)."}
 	# Balance the products in whole portions. Leave surplus reactants in the sample.
@@ -122,12 +145,16 @@ func start(action: String, sample: Dictionary, outlets: Dictionary) -> bool:
 	pending = plan
 	mode = "off"
 	boiling = false
-	time_remaining = REACTION_DURATION
+	var recipe: Dictionary = catalog.experiments[plan.id]
+	time_remaining = float(recipe.get("duration", REACTION_DURATION))
+	warmup_remaining = float(recipe.get("warmup", 0.0))
 	return true
 
 func step(delta: float, sample: Dictionary, outlets: Dictionary = {}) -> void:
 	if is_running():
-		time_remaining = maxf(0, time_remaining - delta)
+		var heating := minf(warmup_remaining, delta)
+		warmup_remaining -= heating
+		time_remaining = maxf(0, time_remaining - (delta - heating))
 		if not is_running():
 			_finish_reaction(sample, outlets)
 	elif instrument_id == "beaker":

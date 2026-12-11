@@ -31,7 +31,7 @@ func run_checks() -> void:
 	main.preview_page.finalize_assembly()
 	var lab = main.laboratory
 	check(main.research.researched.size() == 2 and unlocks.is_empty(), "Collecting two substances does not advance reaction progression")
-	check(not _select(lab, "tube"), "Solid combustion apparatus hidden before unlock")
+	check(not _select(lab, "solid_stand"), "Solid combustion apparatus hidden before unlock")
 	lab._select_station("liquid")
 	check(lab.station_buttons.liquid.button_pressed and not lab.station_buttons.combustion.button_pressed, "Only the current laboratory mode is active")
 	check(_select(lab, "beaker"), "Physical comparison available in the beaker")
@@ -72,13 +72,13 @@ func run_checks() -> void:
 	main.preview_page.board.pack_atom(49)
 	main.preview_page.finalize_assembly()
 	lab._select_station("combustion")
-	check(_select(lab, "tube"), "Tube furnace unlocked")
-	_run(main, "furnace", {"solid_carbon": 2, "oxygen": 1}, {"carbon_monoxide": 2})
+	check(_select(lab, "solid_stand"), "The stand unlocks with carbon")
+	_run(main, "heat_sample", {"solid_carbon": 2, "oxygen": 1}, {"carbon_monoxide": 2})
 	check(main.research.stage_progress() == Vector2i(1, 3), "First carbon experiment counts")
 	main.inventory.credit({"solid_carbon": 1, "oxygen": 3, "methane": 1})
 	lab.return_button.pressed.emit()
-	check(lab.experiment.instrument_id == "tube", "Compare complete combustion on the same fixture")
-	_run(main, "furnace", {"solid_carbon": 1, "oxygen": 1}, {"carbon_dioxide": 1})
+	check(lab.experiment.instrument_id == "solid_stand", "Compare complete combustion on the same fixture")
+	_run(main, "heat_sample", {"solid_carbon": 1, "oxygen": 1}, {"carbon_dioxide": 1})
 	lab._select_station("liquid")
 	check(_select(lab, "beaker"), "Carbonation unlocked")
 	_run(main, "gas", {"carbon_dioxide": 1, "water": 1}, {"carbonated_water": 1})
@@ -125,7 +125,7 @@ func test_models() -> void:
 		for bond in template.bonds:
 			graph.set_bond(100 - int(bond[0]) * 3, 100 - int(bond[1]) * 3, int(bond[2]))
 		if not template.get("assembly", true):
-			check(not graph.preview().products.has(template.id), "Solution can only come from experiment")
+			check(not graph.preview().products.has(template.id), "Lab-only product cannot be assembled: " + template.id)
 			continue
 		if template.get("transient", false):
 			check(graph.recognize()[0].substance.id == template.id and graph.preview().products.is_empty(), "Recognize the full transient chain without a stock portion")

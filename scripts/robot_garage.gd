@@ -35,9 +35,11 @@ var card_page := 0
 var page_count := 1
 var tiles := {}
 var inspected_id := ""
+var weapon_slot: PanelContainer
 var weapon_slot_label: Label
 var weapon_slot_icon: WeaponIcon
 var weapon_buttons := {}
+var weapon_icons := {}
 var weapon_states := {}
 
 func _ready() -> void:
@@ -79,6 +81,7 @@ func _ready() -> void:
 	var details := UI.column(work, 12)
 	details.custom_minimum_size.x = 280
 	details.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_build_weapon_slot(details)
 	detail_name = UI.label(details, "", 25, UI.TEXT, true)
 	detail_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	detail_description = UI.label(details, "", 16, UI.TEXT)
@@ -140,44 +143,72 @@ func _build_slot(parent: Control) -> void:
 	slot_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	remove_button = UI.button(mount, "Odobrať")
 	remove_button.pressed.connect(_remove_module)
-	var weapon_caption := UI.label(mount, "Slot zbrane", 16, UI.MINT, true)
-	weapon_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var weapon_slot := UI.panel(mount, UI.BG, 8, 14)
+
+func _build_weapon_slot(parent: Control) -> void:
+	var mount := UI.column(parent, 5)
+	mount.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	var caption := UI.label(mount, "Slot zbrane", 16, UI.MINT, true)
+	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	weapon_slot = UI.panel(mount, UI.BG, 8, 18)
 	weapon_slot.name = "WeaponSlot"
-	weapon_slot.custom_minimum_size.y = 56
-	var selected := UI.row(weapon_slot, 6)
-	var slot_art := WeaponIcon.new()
-	slot_art.custom_minimum_size = Vector2(34, 30)
-	selected.add_child(slot_art)
-	weapon_slot_icon = slot_art
+	weapon_slot.custom_minimum_size = Vector2(148, 98)
+	weapon_slot.set_drag_forwarding(Callable(), _can_drop_weapon, _drop_weapon)
+	weapon_slot.item_rect_changed.connect(robot_view.queue_redraw)
+	var selected := UI.column(weapon_slot, 4)
+	selected.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	selected.alignment = BoxContainer.ALIGNMENT_CENTER
+	weapon_slot_icon = WeaponIcon.new()
+	weapon_slot_icon.custom_minimum_size = Vector2(52, 52)
+	weapon_slot_icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	selected.add_child(weapon_slot_icon)
 	weapon_slot_label = UI.label(selected, "", 14, UI.TEXT, true)
 	weapon_slot_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	weapon_slot_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 
 func _build_weapon_shelf(parent: Control) -> void:
 	var shelf := UI.column(parent, 8)
-	UI.label(shelf, "Zbrane", 16, UI.TEXT, true)
+	var header := UI.row(shelf, 12)
+	UI.label(header, "Zbrane", 16, UI.TEXT, true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UI.label(header, "Potiahni do slotu.", 14, UI.MUTED)
 	var choices := UI.row(shelf, CARD_GAP)
 	for id in Inventory.WEAPON_NAMES:
 		var choice := UI.button(choices, "")
 		choice.custom_minimum_size = Vector2(126, CARD_SIZE.y)
-		choice.pressed.connect(_equip_weapon.bind(id))
+		choice.set_drag_forwarding(_drag_weapon.bind(id, choice), Callable(), Callable())
 		var contents := UI.column(choice, 2)
 		contents.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		contents.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		contents.alignment = BoxContainer.ALIGNMENT_CENTER
 		var art := WeaponIcon.new()
 		art.water = id == Inventory.WATER_RIFLE
-		art.custom_minimum_size.y = 40
+		art.custom_minimum_size = Vector2(54, 54)
+		art.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		contents.add_child(art)
 		UI.label(contents, Inventory.WEAPON_NAMES[id], 14, UI.TEXT, true).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		var state := UI.label(contents, "", 12, UI.MUTED)
 		state.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		weapon_buttons[id] = choice
+		weapon_icons[id] = art
 		weapon_states[id] = state
 
-func _equip_weapon(id: String) -> void:
-	if inventory.equip_weapon(id):
+func _drag_weapon(_position: Vector2, id: String, button: Button) -> Variant:
+	var data := {"garage": self, "weapon_id": id}
+	if not _can_drop_weapon(Vector2.ZERO, data):
+		return null
+	var preview := WeaponIcon.new()
+	preview.size = Vector2(52, 52)
+	preview.water = id == Inventory.WATER_RIFLE
+	button.set_drag_preview(preview)
+	return data
+
+func _can_drop_weapon(_position: Vector2, data: Variant) -> bool:
+	return (
+		visible and data is Dictionary and data.get("garage") == self
+		and inventory.is_weapon_unlocked(data.get("weapon_id", ""))
+		and data.weapon_id != inventory.robot_weapon
+	)
+
+func _drop_weapon(position: Vector2, data: Variant) -> void:
+	if _can_drop_weapon(position, data) and inventory.equip_weapon(data.weapon_id):
 		_refresh()
 		weapon_changed.emit()
 
@@ -186,16 +217,30 @@ func show_for(stock: RefCounted, progress: RefCounted, back_text: String, can_st
 	research = progress
 	back_button.text = back_text
 	next_button.visible = can_start_collection
-	if tiles.is_empty():
-		for item in research.catalog.substances:
-			if item.id in Abilities.GARAGE_MODULES:
-				_add_card(item)
+	_sync_cards()
 	_show_details(inventory.robot_module)
 	_refresh()
 	show()
 	_layout_cards()
 	_layout_robot()
 	back_button.grab_focus()
+
+func _sync_cards() -> void:
+	var available := {}
+	for item in research.catalog.substances:
+		var id: String = item.id
+		if id not in Abilities.GARAGE_MODULES:
+			if not Abilities.MODULES.has(id) or "C" not in item.atoms or not research.is_available(item):
+				continue
+		available[id] = true
+		if not tiles.has(id):
+			_add_card(item)
+	for id in tiles.keys():
+		if not available.has(id):
+			var button: Button = tiles[id].button
+			cards.remove_child(button)
+			button.queue_free()
+			tiles.erase(id)
 
 func _add_card(item: Dictionary) -> void:
 	var id: String = item.id
@@ -245,7 +290,9 @@ func _refresh() -> void:
 	for weapon_id in weapon_buttons:
 		var weapon: Button = weapon_buttons[weapon_id]
 		var equipped: bool = inventory.robot_weapon == weapon_id
-		var locked: bool = weapon_id == Inventory.WATER_RIFLE and not inventory.water_rifle_unlocked
+		var locked: bool = not inventory.is_weapon_unlocked(weapon_id)
+		weapon_icons[weapon_id].locked = locked
+		weapon.mouse_default_cursor_shape = Control.CURSOR_DRAG if not locked and not equipped else Control.CURSOR_ARROW
 		weapon_states[weapon_id].text = "Zamknutá" if locked else ("Nasadená" if equipped else "")
 		weapon.disabled = locked
 		weapon.tooltip_text = "Doruč vodu smädnému robotovi v teréne." if locked else ("2 H + 1 O na výstrel molekuly vody." if weapon_id == Inventory.WATER_RIFLE else "Strieľa jednotlivé atómy z vrecka.")
@@ -294,7 +341,13 @@ func _draw_blueprint() -> void:
 	var left := center - Vector2(radius, 0)
 	robot_view.draw_line(Vector2(-20, center.y), left, tint, 1.5, true)
 	robot_view.draw_circle(left, 3.5, UI.TEAL, true, -1.0, true)
-	for direction in [Vector2.UP, Vector2.RIGHT, Vector2.DOWN]:
+	var right := center + Vector2(radius, 0)
+	var slot_rect := weapon_slot.get_global_rect()
+	var endpoint := slot_rect.position - robot_view.get_global_rect().position + Vector2(0, slot_rect.size.y * 0.5)
+	var elbow_x := lerpf(right.x, endpoint.x, 0.62)
+	robot_view.draw_polyline(PackedVector2Array([right, Vector2(elbow_x, right.y), Vector2(elbow_x, endpoint.y), endpoint]), tint, 1.5, true)
+	robot_view.draw_circle(right, 3.5, UI.TEAL, true, -1.0, true)
+	for direction in [Vector2.UP, Vector2.DOWN]:
 		var tick_end: Vector2 = center + direction * radius
 		robot_view.draw_line(tick_end, tick_end + direction * 11.0, tint, 1.5, true)
 
@@ -330,11 +383,13 @@ func _remove_module() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_DRAG_BEGIN or what == NOTIFICATION_DRAG_END:
 		if visible and is_instance_valid(slot):
-			_update_slot_outline(what == NOTIFICATION_DRAG_BEGIN and _can_drop_module(Vector2.ZERO, get_viewport().gui_get_drag_data()))
+			var data = get_viewport().gui_get_drag_data() if what == NOTIFICATION_DRAG_BEGIN else null
+			_update_slot_outline(_can_drop_module(Vector2.ZERO, data), _can_drop_weapon(Vector2.ZERO, data))
 
-func _update_slot_outline(targeted := false) -> void:
-	var border := UI.MINT if targeted else (UI.EDGE if inventory.robot_module.is_empty() else UI.TEAL)
-	slot.add_theme_stylebox_override("panel", UI.box(UI.BG, border, 18, 12, 3 if targeted else 2))
+func _update_slot_outline(ability_targeted := false, weapon_targeted := false) -> void:
+	var border := UI.MINT if ability_targeted else (UI.EDGE if inventory.robot_module.is_empty() else UI.TEAL)
+	slot.add_theme_stylebox_override("panel", UI.box(UI.BG, border, 18, 12, 3 if ability_targeted else 2))
+	weapon_slot.add_theme_stylebox_override("panel", UI.box(UI.BG, UI.MINT if weapon_targeted else UI.TEAL, 18, 8, 3 if weapon_targeted else 2))
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if visible and event.is_action_pressed("ui_cancel"):
