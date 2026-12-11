@@ -38,8 +38,10 @@ const SUCTION_BRAKING := 280.0
 const SUCTION_ACCELERATION := 1100.0
 const MAX_LIVES := 5
 const PICKUP_RESPAWN_TIME := 18.0
-const BALL_SPEED_UP_INTERVAL := 10.0
-const BALL_SPEED_UP_STEP := 0.08
+const BOSS_BALL_SPEED_INTERVAL := 10.0
+const BOSS_BALL_SPEED_STEP := 0.08
+const BOSS_BALL_MAX_SPEED := 1.5
+const POST_BOSS_BALL_SPEED := 1.1
 const BALL_SPAWN_RATE_PER_SECOND := 0.015
 const MAX_BALL_SPAWN_RATE := 3.0
 const BALL_MIN_SPAWN_DISTANCE := 520.0
@@ -50,6 +52,7 @@ const HOOK_PULL_TIME := 0.85
 const HOOK_STOW_TIME := 0.42
 const HOOK_DROP_DISTANCE := 102.0
 const HOOK_RELEASE_SPEED := 32.0
+const BOSS_HOOK_CLEARANCE := 8.0
 const SHOT_LOAD_TIME := 0.24
 const SHOT_SPEED := 530.0
 const SHOT_BRAKE_AFTER := 145.0
@@ -82,6 +85,7 @@ var pointer_position := Vector2.ZERO
 var lives := MAX_LIVES
 var collection_time := 0.0
 var ball_speed_multiplier := 1.0
+var boss_fight_time := 0.0
 var ammo_index := 0
 var ammo_types: Array[Dictionary] = []
 var shots: Array[AtomShot] = []
@@ -132,6 +136,8 @@ var hook_elapsed := 0.0
 var hook_retract_start := Vector2.ZERO
 var hook_grip_offset := Vector2.ZERO
 var hook_target: Node2D
+var hook_boss_normal := Vector2.ZERO
+var hook_pull_origin := Vector2.ZERO
 var hook_stow_duration := HOOK_STOW_TIME
 var hook_stow_openness := 0.25
 
@@ -404,23 +410,33 @@ func _advance_hook(delta: float) -> void:
 	match hook_phase:
 		HookPhase.CAST:
 			var distance := minf(hook_distance_left, delta * hook_cast_speed)
-			var next_tip := hook_tip + hook_direction * distance
-			hook_target = _find_hook_target(hook_tip, next_tip)
+			var start_tip := hook_tip
+			var next_tip := start_tip + hook_direction * distance
+			hook_target = _find_hook_target(start_tip, next_tip)
 			hook_tip = next_tip
 			hook_distance_left -= distance
 			if is_instance_valid(hook_target):
-				var radius := Atom.RADIUS if hook_target is Atom else Ball.RADIUS
-				hook_grip_offset = hook_direction * (radius + 4.0)
-				hook_retract_start = to_local(hook_target.global_position) - hook_grip_offset
+				if hook_target == boss:
+					var contact := start_tip.lerp(next_tip, _boss_impact(start_tip, next_tip - start_tip, hook_width))
+					hook_boss_normal = boss.position.direction_to(contact)
+					if hook_boss_normal.is_zero_approx():
+						hook_boss_normal = -hook_direction
+					hook_retract_start = _boss_hook_anchor()
+				else:
+					var radius := Atom.RADIUS if hook_target is Atom else Ball.RADIUS
+					hook_grip_offset = hook_direction * (radius + 4.0)
+					hook_retract_start = to_local(hook_target.global_position) - hook_grip_offset
 				hook_phase = HookPhase.GRIP
 				hook_elapsed = 0.0
 			elif hook_distance_left <= 0.0:
 				_stow_hook()
 		HookPhase.GRIP:
 			var fraction := smoothstep(0.0, HOOK_GRIP_TIME, hook_elapsed)
-			hook_tip = hook_tip.lerp(hook_retract_start, fraction)
+			var grip := _boss_hook_anchor() if is_instance_valid(boss) and hook_target == boss else hook_retract_start
+			hook_tip = hook_tip.lerp(grip, fraction)
 			if hook_elapsed >= HOOK_GRIP_TIME:
 				hook_phase = HookPhase.PULL
+				hook_pull_origin = collector.position
 				hook_elapsed = 0.0
 		HookPhase.PULL:
 			if not is_instance_valid(hook_target):
@@ -428,6 +444,9 @@ func _advance_hook(delta: float) -> void:
 				return
 			var progress := minf(1.0, hook_elapsed / HOOK_PULL_TIME)
 			var fraction := lerpf(smoothstep(0.0, 1.0, progress), progress, 0.12)
+			if hook_target == boss:
+				_pull_collector_to_boss(fraction)
+				return
 			var release_tip := _hook_drop_position() - hook_grip_offset
 			hook_tip = hook_retract_start.lerp(release_tip, fraction)
 			var destination := hook_tip + hook_grip_offset
@@ -464,6 +483,10 @@ func _advance_hook(delta: float) -> void:
 func _find_hook_target(start: Vector2, end: Vector2) -> Node2D:
 	var nearest: Node2D
 	var nearest_distance := start.distance_to(end)
+	var boss_fraction := _boss_impact(start, end - start, hook_width)
+	if boss_fraction <= 1.0:
+		nearest = boss
+		nearest_distance *= boss_fraction
 	var particles: Array = free_atoms.values() + balls
 	for molecule in water_projectiles:
 		for atom in molecule.atoms:
@@ -484,6 +507,19 @@ func _find_hook_target(start: Vector2, end: Vector2) -> Node2D:
 			nearest = particle
 			nearest_distance = entry
 	return nearest
+
+func _boss_hook_anchor() -> Vector2:
+	return boss.position + hook_boss_normal * GammaBoss.RADIUS
+
+func _pull_collector_to_boss(fraction: float) -> void:
+	hook_tip = _boss_hook_anchor()
+	var previous := collector.position
+	var landing := hook_tip + hook_boss_normal * (Collector.RADIUS + BOSS_HOOK_CLEARANCE)
+	collector.position = hook_pull_origin.lerp(landing, fraction)
+	_block_collector_at_boss(previous)
+	collector.move_in_arena(Vector2.ZERO, 0.0)
+	if hook_elapsed >= HOOK_PULL_TIME:
+		_stow_hook()
 
 func _hook_drop_position() -> Vector2:
 	var current_offset := hook_retract_start + hook_grip_offset - collector.position
@@ -540,7 +576,6 @@ func _physics_process(delta: float) -> void:
 		return
 	if not tutorial_mode:
 		collection_time += delta
-		ball_speed_multiplier = 1.0 + floorf(collection_time / BALL_SPEED_UP_INTERVAL) * BALL_SPEED_UP_STEP
 	ability_cooldown = maxf(0.0, ability_cooldown - delta)
 	boost_left = maxf(0.0, boost_left - delta)
 	shield_left = maxf(0.0, shield_left - delta)
@@ -555,6 +590,8 @@ func _physics_process(delta: float) -> void:
 		var target := get_global_transform_with_canvas().affine_inverse() * pointer_position
 		direction = ((target - collector.position) / (Collector.SPEED * delta * speed_multiplier)).limit_length()
 	var previous_position := collector.position
+	if hook_phase == HookPhase.PULL and is_instance_valid(boss) and hook_target == boss:
+		direction = Vector2.ZERO
 	collector.move_in_arena(direction, delta * speed_multiplier)
 	if delta > 0.0:
 		_advance_boss(delta)
@@ -1083,13 +1120,20 @@ func start_boss(wreck_position := Vector2.INF) -> void:
 		boss.position = wreck_position.clamp(wreck_edge, arena_size - wreck_edge)
 		boss.wreck = true
 		boss.rust_elapsed = GammaBoss.RUST_TIME
+		ball_speed_multiplier = POST_BOSS_BALL_SPEED
 	boss.fire_side.connect(_fire_boss_side)
-	boss.defeated.connect(func(): boss_defeated.emit(boss.position))
+	boss.defeated.connect(func():
+		ball_speed_multiplier = POST_BOSS_BALL_SPEED
+		boss_defeated.emit(boss.position)
+	)
 	add_child(boss)
 
 func _advance_boss(delta: float) -> void:
 	if not is_instance_valid(boss):
 		return
+	if not boss.wreck:
+		boss_fight_time += delta
+		ball_speed_multiplier = minf(BOSS_BALL_MAX_SPEED, 1.0 + floorf(boss_fight_time / BOSS_BALL_SPEED_INTERVAL) * BOSS_BALL_SPEED_STEP)
 	boss.advance(delta, collector.position, arena_size)
 	if boss.wreck and boss.relay_clock <= 0.0:
 		boss.relay_clock = GammaBoss.WRECK_GAMMA_INTERVAL
@@ -1107,8 +1151,7 @@ func _fire_boss_barrel(side: int, barrel: int) -> void:
 	boss.kick_barrel(side, barrel)
 	var heading := boss.side_direction(side, GammaBoss.BARREL_ANGLES[side][barrel])
 	var start := boss.position + heading * (GammaBoss.MUZZLE_DISTANCE + Ball.RADIUS + 14.0)
-	var target := start + heading * 150.0 if boss.wreck else collector.position
-	_add_ball(start, target, 260.0)
+	_add_ball(start, start + heading * 150.0, 260.0)
 
 func _boss_impact(start: Vector2, motion: Vector2, padding: float) -> float:
 	if not is_instance_valid(boss):
@@ -1163,7 +1206,7 @@ func _water_hits_boss(molecule: WaterProjectile, held: bool) -> bool:
 			molecule.direction = molecule.direction.bounce(normal)
 			molecule.speed = maxf(molecule.speed, WaterProjectile.DRIFT_SPEED)
 		return true
-	boss.receive_hit(3, molecule.fired_by_rifle and not held)
+	boss.receive_water_hit(molecule.fired_by_rifle and not held)
 	water_projectiles.erase(molecule)
 	molecule.hide()
 	molecule.queue_free()

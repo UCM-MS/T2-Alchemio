@@ -357,7 +357,7 @@ func _field_ability_used(_id: String) -> void:
 	if step != Step.FIELD_ABILITY:
 		return
 	step = Step.FIELD_DONE
-	_show_prompt("Srdcia a oprava vrecka", "Gama častice postupne pribúdajú a zrýchľujú. Zásah robota stojí jedno srdce. Zelený kríž ho obnoví a modré vrecko opraví trhliny. Po strate všetkých sŕdc môžeš začať nový zber.", stop, false, "Pokračovať v zbere")
+	_show_prompt("Srdcia a oprava vrecka", "Gama častice postupne pribúdajú. Zásah robota stojí jedno srdce. Zelený kríž ho obnoví a modré vrecko opraví trhliny. Po strate všetkých sŕdc môžeš začať nový zber.", stop, false, "Pokračovať v zbere")
 
 func _place_objective(at_top := false) -> void:
 	if step == Step.GARAGE:
