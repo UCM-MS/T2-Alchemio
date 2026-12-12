@@ -28,7 +28,7 @@ var elapsed := 0.0
 func _ready() -> void:
 	var solid_ids: Array[String] = [TutorialContent.MAGNESIUM_ID]
 	if not tutorial_mode:
-		solid_ids.append_array(["Fe", "S", "solid_carbon", "magnesium_hydroxide"])
+		solid_ids.append_array(["Fe", "S", "solid_carbon", "magnesium_hydroxide", "carbon_monoxide"])
 	sample_target = _add_target(solid_ids)
 	oxygen_target = _add_target([TutorialContent.OXYGEN_ID])
 	resized.connect(_layout_targets)
@@ -88,7 +88,7 @@ func _draw() -> void:
 	var running: bool = experiment.is_running()
 	var heating: bool = experiment.is_preheating() or experiment.mode == "heat"
 	var reacting := running and not heating
-	var products: Dictionary = inventory.outlets if tutorial_mode else experiment.result.get("products", {})
+	var products: Dictionary = inventory.outlets
 	draw_style_box(UI.box(UI.PANEL, UI.EDGE, 14, 0), STAND)
 	_caption("Stojan", Vector2(31, 44), 18, UI.TEXT)
 	_draw_stand(uses_tube, heating or (reacting and id != "iron_sulfur_reaction"))
@@ -101,7 +101,7 @@ func _draw() -> void:
 		"sulfur_combustion":
 			_draw_sulfur(reacting, products.has("sulfur_dioxide"))
 		"magnesium_hydroxide_decomposition":
-			_draw_hydroxide(reacting, products.has("water"))
+			_draw_hydroxide(reacting, products)
 		"carbon_combustion", "carbon_incomplete":
 			_draw_carbon(reacting)
 		_:
@@ -109,8 +109,8 @@ func _draw() -> void:
 	if id == "magnesium_hydroxide_decomposition":
 		draw_style_box(UI.box(UI.PANEL, UI.EDGE, 14, 0), ATMOSPHERE)
 		_caption("Pozorovanie", Vector2(350, 44), 18, UI.TEXT)
-		if products.has("water"):
-			_caption("MgO + kvapky vody", Vector2(350, 151), 15, UI.MINT)
+		if not products.is_empty():
+			_caption(experiment.quantities(products), Vector2(350, 151), 15, UI.MINT)
 		elif reacting:
 			_caption("Uniká vodná para.", Vector2(350, 151), 15, UI.MINT)
 		else:
@@ -209,13 +209,16 @@ func _draw_sulfur(reacting: bool, finished: bool) -> void:
 			draw_colored_polygon(PackedVector2Array([Vector2(x - 8, 160), tip, Vector2(x + 8, 160)]), Color("559eff"))
 			draw_circle(Vector2(x, 156), 5, Color("aeedff"), true, -1.0, true)
 
-func _draw_hydroxide(reacting: bool, finished: bool) -> void:
-	_caption("MgO" if finished else "Mg(OH)₂", Vector2(31, 69), 15, UI.MUTED)
+func _draw_hydroxide(reacting: bool, products: Dictionary) -> void:
+	var finished := not products.is_empty()
+	if not finished or products.has("magnesium_oxide"):
+		_caption("MgO" if finished else "Mg(OH)₂", Vector2(31, 69), 15, UI.MUTED)
 	var side := _draw_tube()
-	for i in (6 if finished else 10):
+	var grains := 10 if not finished else (6 if products.has("magnesium_oxide") else 0)
+	for i in grains:
 		var point := TUBE_BOTTOM.lerp(TUBE_MOUTH, 0.1 + i * 0.041) + side * (i % 3 - 1) * 4
 		draw_circle(point, 4, Color("eef3f6"), true, -1.0, true)
-	if reacting or finished:
+	if reacting or products.has("water"):
 		# Condensation on the cooler end of the tube.
 		for i in 5:
 			var growth := clampf(experiment.reaction_progress() * 2 - i * 0.23, 0.0, 1.0)

@@ -90,7 +90,23 @@ func run_checks() -> void:
 	main.inventory.credit({"oxygen": 1})
 	_run(main, "ignite", {"carbon_monoxide": 2, "oxygen": 1}, {"carbon_dioxide": 2})
 	check(lab.equation_label.text == "2 CO + O₂ → 2 CO₂", "Burn the CO from incomplete combustion without creating water")
+	lab.outlet_buttons.carbon_dioxide.pressed.emit()
+	check(lab.flask.last_products.is_empty() and lab.experiment.result.is_empty(), "Clear the burner after collection")
+	check(_select(lab, "solid_stand"), "Return to the stand for another CO batch")
+	main.inventory.credit({"solid_carbon": 2, "oxygen": 3})
+	_run(main, "heat_sample", {"solid_carbon": 2, "oxygen": 1}, {"carbon_monoxide": 2})
+	lab.outlet_buttons.carbon_monoxide.pressed.emit()
+	lab.rows.oxygen.button.pressed.emit()
+	lab.solid_stand.sample_target._drop_data(Vector2.ZERO, {"type": "laboratory_portion", "id": "carbon_monoxide", "inventory": main.inventory})
+	check(lab.experiment.instrument_id == "burner" and main.inventory.sample == {"oxygen": 1, "carbon_monoxide": 1}
+		and lab.action_buttons.ignite.disabled, "CO dropped on the stand switches to gas and keeps the oxygen")
+	_run(main, "ignite", {"carbon_monoxide": 1, "oxygen": 1}, {"carbon_dioxide": 2})
+	var old_oxygen: int = main.inventory.stock.oxygen
+	lab.outlet_buttons.carbon_dioxide.pressed.emit()
+	check(main.inventory.sample.is_empty() and main.inventory.stock.oxygen == old_oxygen + 1,
+		"Collecting the last product returns excess oxygen once")
 	check(main.research.available_elements == ["H", "O", "C"] and unlocks == ["C"], "No nitrogen progression")
+	await check_weighing(main)
 	main.queue_free()
 	await process_frame
 	for failure in failures:
@@ -98,6 +114,48 @@ func run_checks() -> void:
 	if failures.is_empty():
 		print("PROGRESSION PASS: playable models, two stages, station switching, products and carbon gating")
 	quit(0 if failures.is_empty() else 1)
+
+func check_weighing(main) -> void:
+	var lab = main.laboratory
+	var inventory = main.inventory
+	lab._select_station("weighing")
+	inventory.credit({"oxygen": 1, "hydrogen": 2, "hydrogen_peroxide": 2})
+	lab.refresh()
+	check(lab.balance.visible and not lab.flask.visible and not lab.solid_stand.visible, "Show the balance alone")
+	var run: Button = lab.action_buttons.weigh
+	var drop := {"type": "laboratory_portion", "id": "oxygen", "inventory": inventory}
+	lab.balance._drop_data(Vector2.ZERO, drop)
+	check(inventory.sample == {"oxygen": 1} and run.disabled, "Drop the oxygen first")
+	check(not lab.balance.accepts("oxygen") and lab.rows.hydrogen_peroxide.button.disabled, "Reject excess and mixed samples")
+	for i in 2:
+		lab.rows.hydrogen.button.pressed.emit()
+	check(run.disabled, "Wait for a prediction")
+	lab.prediction.select(2)
+	lab.prediction.item_selected.emit(2)
+	check(not run.disabled, "Ready to weigh")
+	run.pressed.emit()
+	lab._process(1)
+	await process_frame
+	check(lab.prediction.disabled and inventory.outlets.is_empty() and lab.station_buttons.liquid.disabled, "Lock the sealed sample during weighing")
+	lab._process(3)
+	check(inventory.outlets == {"water": 2} and lab.process_notice.text.contains("Správny"), "Correct prediction and two waters")
+	lab.outlet_buttons.water.pressed.emit()
+	check(lab.balance.live_portions().is_empty() and lab.experiment.result.is_empty() and lab.prediction.selected == 0, "Reset the balance after the last product is collected")
+	for i in 2:
+		lab.rows.hydrogen_peroxide.button.pressed.emit()
+	check(lab.prediction.selected == 0 and not lab.prediction.disabled and run.disabled, "Reset previous prediction for new sample")
+	lab.prediction.select(1)
+	lab.prediction.item_selected.emit(1)
+	run.pressed.emit()
+	lab._process(4)
+	check(lab.process_notice.text.contains("Porovnaj") and inventory.outlets == {"water": 2, "oxygen": 1}, "A wrong prediction still gives the real products")
+	lab.outlet_buttons.water.pressed.emit()
+	check(lab.balance.live_portions() == {"oxygen": 1} and lab.experiment.result.after.atoms.O == 4, "Keep oxygen on the scale after water collection")
+	var saved: Dictionary = main.save_service.validate(main.save_service.snapshot(inventory, main.research))
+	check(saved.completed_experiments.has("balance_peroxide_uncatalyzed") and saved.completed_experiments.has("balance_hydrogen_combustion"), "Both measurements persist")
+	var oxygen: int = inventory.stock.oxygen
+	lab._select_station("liquid")
+	check(inventory.stock.oxygen == oxygen + 1 and not lab.balance.visible and not lab.prediction.visible, "Switching stations returns the remaining gas once")
 
 func _select(lab: Control, id: String) -> bool:
 	for index in lab.instrument_select.item_count:

@@ -589,6 +589,13 @@
     }
   },
   "instruments": {
+    "balance": {
+      "name": "Laboratórne váhy",
+      "station": "weighing",
+      "actions": ["weigh"],
+      "models": ["hydrogen_combustion", "peroxide_uncatalyzed"],
+      "instruction": "Vlož 2 H₂ a 1 O₂ alebo 2 H₂O₂. Váhy merajú nádobu aj s obsahom. Odhadni, čo sa stane s hmotnosťou po reakcii."
+    },
     "beaker": {
       "name": "Kadička",
       "station": "liquid",
@@ -646,6 +653,10 @@
     },
     "heat_sample": {
       "name": "Nahriať"
+    },
+    "weigh": {
+      "name": "Spustiť pokus",
+      "instruction": "Použi 2 H₂ a 1 O₂ alebo 2 H₂O₂."
     }
   },
   "experiments": {
@@ -695,6 +706,9 @@
       },
       "action": "catalyst",
       "duration": 1.3,
+      "observation_minutes": 5,
+      "time_note": "S katalyzátorom sledujeme bubliny niekoľko minút. Záleží na jeho druhu a množstve.",
+      "time_source": "https://edu.rsc.org/download?ac=508331",
       "explanation": "Katalyzátor urýchlil rozklad. Vznikli kyslík a voda."
     },
     "peroxide_uncatalyzed": {
@@ -704,6 +718,9 @@
       "products": {"water": 2, "oxygen": 1},
       "action": "accelerate_time",
       "duration": 6.5,
+      "observation_minutes": 48000,
+      "time_note": "V sterilnej vode v tomto modeli ubudne polovica H₂O₂ za 80 h. Na konci zostane asi 0,1 %.",
+      "time_source": "https://archive.epa.gov/pesticides/chemicalsearch/chemical/foia/web/pdf/063201/000595-063201-2007-07-12a.pdf#page=3",
       "explanation": "Peroxid vodíka sa pomaly rozkladá aj bez katalyzátora."
     },
     "magnesium_hydration": {
@@ -713,6 +730,9 @@
       "products": {"magnesium_hydroxide": 1},
       "action": "accelerate_time",
       "duration": 3.2,
+      "observation_minutes": 1440,
+      "time_note": "Reaktívny práškový MgO vo vode pri izbovej teplote. Iné vzorky reagujú pomalšie.",
+      "time_source": "https://www.mdpi.com/2079-4991/8/10/795",
       "explanation": "Oxid horečnatý sa spojil s vodou. Biely hydroxid horečnatý sa vo vode rozpúšťa len málo."
     },
     "magnesium_hydroxide_decomposition": {
@@ -756,6 +776,9 @@
       },
       "action": "accelerate_time",
       "duration": 4.0,
+      "observation_minutes": 5760,
+      "time_note": "Na mokrom železe na vzduchu pozorujeme vrstvu hrdze po niekoľkých dňoch. Rýchlosť závisí od vlhkosti a teploty.",
+      "time_source": "https://edu.rsc.org/experiments/what-causes-iron-to-rust/434.article",
       "equation": "Železo + voda + kyslík zo vzduchu → hrdza",
       "explanation": "Na mokrej tyčinke sa časom vytvorila vrstva hrdze."
     },

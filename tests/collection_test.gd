@@ -195,6 +195,33 @@ func check_debug_menu() -> void:
 	await process_frame
 	var menu = game.debug_menu
 	check(menu.visible and paused, "Ctrl+Shift+F10 opens the debug overlay and pauses gameplay")
+	var stock_before: Dictionary = game.inventory.stock.duplicate()
+	menu.reactions_tab.button_pressed = true
+	menu.reactions_tab.pressed.emit()
+	await process_frame
+	await process_frame
+	check(menu.reactions_page.is_visible_in_tree() and not menu.picker.is_visible_in_tree() and paused,
+		"The reaction tab replaces developer actions without unpausing")
+	var formulas: Array[String] = []
+	for label in menu.reactions_page.find_children("*", "Label", true, false):
+		if label.text.contains("→") or label.text.contains("⇌"):
+			formulas.append(label.text)
+	var lab = game.laboratory.experiment
+	for id in lab.catalog.experiments:
+		var recipe: Dictionary = lab.catalog.experiments[id]
+		if recipe.products.is_empty() or id == "iron_rusting":
+			continue
+		var equation: String = recipe.get("equation", lab.quantities(recipe.reactants) + " → " + lab.quantities(recipe.products))
+		check(equation in formulas, "Debug formula available before unlock: " + id)
+	check("3 C + 2 O₂ → 2 CO + CO₂" in formulas and "4 Fe + 3 O₂ + 2n H₂O → 2 Fe₂O₃·nH₂O" in formulas,
+		"Mixed carbon and rust use formulas")
+	check(formulas.count("2 H₂O₂ → 2 H₂O + O₂") == 2 and formulas.count("2 H₂ + O₂ → 2 H₂O") == 2,
+		"Weighing has its own entries while the two peroxide modes share a beaker equation")
+	check(game.inventory.stock == stock_before and "C" not in game.research.available_elements and lab.instrument_id == "burner",
+		"Browsing does not unlock elements, grant stock or change the current instrument")
+	menu.tools_tab.button_pressed = true
+	menu.tools_tab.pressed.emit()
+	check(menu.picker.is_visible_in_tree() and not menu.reactions_page.visible, "Return to developer tools")
 	for index in menu.picker.item_count:
 		if not menu.picker.is_item_separator(index) and menu.picker.get_item_metadata(index).id == "Mg":
 			menu.picker.select(index)

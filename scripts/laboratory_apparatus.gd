@@ -42,7 +42,8 @@ func _draw_beaker() -> void:
 		elif inventory.sample.has("carbon_dioxide"):
 			id = "carbonation"
 	var running: bool = experiment.is_running()
-	var has_liquid: bool = inventory.sample.has("water") or inventory.sample.has("hydrogen_peroxide") or not last_products.is_empty()
+	var has_liquid: bool = inventory.sample.has("water") or inventory.sample.has("hydrogen_peroxide") or rusting \
+		or last_products.has("water") or last_products.has("magnesium_hydroxide") or last_products.has("carbonated_water")
 	var fluid := AQUA
 	if id == "carbonation":
 		fluid = Color("d7b956") if last_products.has("carbonated_water") else Color("64a780")
@@ -84,21 +85,16 @@ func _draw_beaker() -> void:
 
 func _draw_peroxide_times() -> void:
 	# Both runs use the same two portions. Show the previous time across equipment changes.
-	var recipes: Dictionary = experiment.catalog.experiments
-	var scale: float = 86.0 / recipes.peroxide_uncatalyzed.duration
 	draw_style_box(UI.box(UI.PANEL, UI.EDGE, 6, 0), Rect2(6, 1, 298, 40))
 	for id in ["peroxide_uncatalyzed", "peroxide_decomposition"]:
 		var slow: bool = id == "peroxide_uncatalyzed"
 		var y := 15.0 if slow else 33.0
 		var active: bool = experiment.pending.get("id") == id
 		var measured: bool = completed_experiments.has(id) or active
-		var duration := float(recipes[id].get("duration", experiment.REACTION_DURATION))
-		var seconds: float = duration * experiment.reaction_progress() if active else duration
+		var fraction: float = experiment.reaction_progress() if active else 1.0
 		_caption("Bez katalyzátora" if slow else "S katalyzátorom", Vector2(16, y), 11)
-		draw_rect(Rect2(134, y - 8, 86, 7), UI.EDGE)
-		if measured:
-			draw_rect(Rect2(134, y - 8, seconds * scale, 7), AMBER if slow else UI.MINT)
-		_caption(("%.1f s" % seconds).replace(".", ",") if measured else "—", Vector2(235, y), 12)
+		draw_circle(Vector2(155, y - 4), 3.5, (AMBER if slow else UI.MINT) if measured else UI.EDGE, true, -1.0, true)
+		_caption("≈ " + experiment.observation_time(id, fraction) if measured else "—", Vector2(170, y), 12)
 
 func _draw_iron_rod(progress: float, wet: bool) -> void:
 	var tip := Vector2(132, 62)
@@ -130,7 +126,8 @@ func _draw_electrolysis() -> void:
 		progress = 1.0
 	for i in 2:
 		var x := 129.0 + i * 48
-		var volume := (42.0 if i == 0 else 21.0) * progress
+		var gas := "hydrogen" if i == 0 else "oxygen"
+		var volume := (42.0 if i == 0 else 21.0) * progress if running or last_products.has(gas) else 0.0
 		if has_water:
 			draw_rect(Rect2(x - 12, 51 + volume, 24, 80 - volume), AQUA)
 		draw_polyline(PackedVector2Array([Vector2(x - 13, 132), Vector2(x - 13, 49), Vector2(x + 13, 49), Vector2(x + 13, 132)]), FRAME, 2, true)

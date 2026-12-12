@@ -5,9 +5,12 @@ signal reaction_completed(products: Dictionary, excess: Dictionary)
 const INITIAL_TEMPERATURE := 20.0
 const BOILING_TEMPERATURE := 100.0
 const REACTION_DURATION := 1.3
+const VESSEL_GRAMS := 100.0
 
 var catalog := AlphaCatalog.load_data()
 var formulas := {}
+var balance_atoms := {}
+var atomic_masses := {}
 var instrument_id := "burner"
 var instrument: Dictionary:
 	get: return catalog.instruments[instrument_id]
@@ -22,8 +25,29 @@ var time_remaining := 0.0
 var warmup_remaining := 0.0
 
 func _init() -> void:
+	for element in catalog.elements:
+		atomic_masses[element.symbol] = element.relative_atomic_mass
 	for substance in AlphaCatalog.stock_items(catalog):
 		formulas[substance.id] = substance.display_formula
+		balance_atoms[substance.id] = substance.atoms
+
+# The model uses a mole per portion. Round only the final reading on the display.
+func weigh(portions: Dictionary) -> Dictionary:
+	var counts := {}
+	for id in portions:
+		for symbol in balance_atoms[id]:
+			counts[symbol] = int(counts.get(symbol, 0)) + int(portions[id])
+	var grams := VESSEL_GRAMS
+	for symbol in counts:
+		grams += atomic_masses[symbol] * counts[symbol]
+	return {"grams": grams, "atoms": counts}
+
+func fits_balance(sample: Dictionary) -> bool:
+	for source_id in catalog.instruments.balance.models:
+		var limits: Dictionary = catalog.experiments[source_id].reactants
+		if sample.keys().all(func(id): return sample[id] <= limits.get(id, 0)):
+			return true
+	return false
 
 func quantities(portions: Dictionary) -> String:
 	var parts := PackedStringArray()
@@ -67,6 +91,27 @@ func reaction_progress() -> float:
 	var duration := float(catalog.experiments[pending.id].get("duration", REACTION_DURATION))
 	return 1.0 - time_remaining / duration
 
+# These are observation windows for specific examples, independent of animation seconds.
+func observation_time(id: String, fraction := 1.0) -> String:
+	var minutes := int(catalog.experiments[id].get("observation_minutes", 0))
+	if minutes <= 0:
+		return ""
+	var seconds := floori(minutes * 60 * clampf(fraction, 0.0, 1.0))
+	@warning_ignore("integer_division")
+	var days := seconds / 86400
+	@warning_ignore("integer_division")
+	var hours := seconds / 3600 % 24
+	@warning_ignore("integer_division")
+	var mins := seconds / 60 % 60
+	if days > 0:
+		var unit := "deň" if days == 1 else ("dni" if days < 5 else "dní")
+		return "%d %s" % [days, unit] + (" %d h" % hours if hours else "")
+	if hours > 0:
+		return "%d h %02d min" % [hours, mins]
+	if minutes < 60:
+		return "%d min %02d s" % [mins, seconds % 60]
+	return "%d min" % mins
+
 func is_available(tool: Dictionary) -> bool:
 	return not tool.has("requires_element") or tool.requires_element in available_elements \
 		or (tool.get("unlocks_with_shop", false) and shop_unlocked)
@@ -87,6 +132,8 @@ func prepare(action: String, sample: Dictionary) -> Dictionary:
 		return _plan_carbon(sample)
 	if sample.is_empty():
 		return {"issue": catalog.actions[action].get("instruction", "Najprv vlož vzorku.")}
+	if action == "weigh" and not fits_balance(sample):
+		return {"issue": catalog.actions.weigh.instruction}
 	var candidates: Array[Dictionary] = []
 	for id in catalog.experiments:
 		var recipe: Dictionary = catalog.experiments[id]
@@ -147,6 +194,8 @@ func start(action: String, sample: Dictionary, outlets: Dictionary) -> bool:
 		return false
 	result.clear()
 	pending = plan
+	if instrument_id == "balance":
+		pending.before = weigh(sample)
 	mode = "off"
 	boiling = false
 	var recipe: Dictionary = catalog.experiments[plan.id]
@@ -186,6 +235,8 @@ func _finish_reaction(sample: Dictionary, outlets: Dictionary) -> void:
 	pending = {}
 	if not outlets.is_empty():
 		return
+	if plan.has("before") and sample != plan.consumed:
+		return
 	for id in plan.consumed:
 		if sample.get(id, 0) < plan.consumed[id]:
 			return
@@ -196,5 +247,7 @@ func _finish_reaction(sample: Dictionary, outlets: Dictionary) -> void:
 	outlets.merge(plan.products)
 	for id in outlets:
 		outlets[id] = int(outlets[id])
+	if instrument_id == "balance":
+		plan.after = weigh(outlets)
 	result = plan
 	reaction_completed.emit(outlets.duplicate(), sample.duplicate())

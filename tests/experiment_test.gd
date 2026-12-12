@@ -54,9 +54,25 @@ func run_checks() -> void:
 			check(lab.is_preheating() and lab.reaction_progress() == 0.0, "Warm the solid before the reaction: " + id)
 		lab.step(warmup + float(recipe.get("duration", Experiment.REACTION_DURATION)), sample, outlet)
 		check(sample.is_empty() and outlet == expected and lab.result.id == id, "Select the right reaction and commit: " + id)
+		if recipe.apparatus == "balance":
+			var before: Dictionary = lab.result.before
+			var after: Dictionary = lab.result.after
+			var grams := 136.030 if input.has("hydrogen") else 168.028
+			check(is_equal_approx(before.grams, grams) and is_equal_approx(after.grams, grams), "Measure both sides including vessel: " + id)
+			check(before.atoms == after.atoms and before.atoms.H == 4, "Keep every atom in the closed model: " + id)
+			check(outlet == lab.result.products, "All products are still on the scales: " + id)
 		lab.step(2, sample, outlet)
 		check(outlet == expected, "Idle step does not duplicate products: " + id)
 
+	lab.instrument_id = "balance"
+	check(lab.weigh({}).grams == 100.0, "Empty vessel has a known mass")
+	check(not lab.start("weigh", {"hydrogen": 3, "oxygen": 1}, {}), "Reject excess in the fixed-size model")
+	check(not lab.start("weigh", {"water": 2}, {}), "Reject an unsupported sample")
+	var closed := {"hydrogen_peroxide": 2}
+	check(lab.start("weigh", closed, {}), "Seal sample")
+	closed.hydrogen_peroxide += 1
+	lab.step(4, closed, {})
+	check(lab.result.is_empty() and closed.hydrogen_peroxide == 3, "An altered sample cannot produce a false measurement")
 	lab.instrument_id = "burner"
 	var excess := {"hydrogen": 3, "oxygen": 1}
 	var product := {}

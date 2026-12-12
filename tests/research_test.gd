@@ -95,12 +95,15 @@ func check_shop_experiments(main) -> void:
 		"Wet iron enables the time control without a stock portion of oxygen")
 	accelerate.pressed.emit()
 	lab.experiment.step(2, inventory.sample, inventory.outlets)
+	lab._update_experiment()
+	check(lab.temperature_label.text.contains("2 dni"), "Rust time-lapse reaches two days at the halfway point")
 	check(lab.experiment.is_running() and inventory.outlets.is_empty() and not main.research.researched.has("rust"),
 		"The iron darkens before the rust is awarded")
 	lab.experiment.step(2, inventory.sample, inventory.outlets)
 	check(inventory.outlets == {"rust": 1} and main.research.researched.has("rust"),
 		"Rust is collected and discovered using only iron and water")
 	lab.outlet_buttons.rust.pressed.emit()
+	check(lab.experiment.result.is_empty() and lab.flask.last_products.is_empty() and not lab.temperature_label.text.contains("Časozber"), "Collecting rust clears the beaker and time-lapse")
 	lab._select_station("combustion")
 	var stand_index := -1
 	for index in lab.instrument_select.item_count:
@@ -192,6 +195,18 @@ func check_lab_extensions(main) -> void:
 	await process_frame
 	lab._process(3)
 	check(inventory.outlets == {"magnesium_hydroxide": 1}, "Hydration produces one hydroxide")
+	check(lab.temperature_label.text.contains("1 deň"), "The hydration observation takes one day in the model")
+	lab.discovery.show_collection()
+	for i in 4:
+		await process_frame
+	var collection_size: Vector2i = lab.discovery.size
+	var list_width: float = lab.discovery.entries.size.x
+	lab.discovery.selected_buttons.magnesium_hydroxide.pressed.emit()
+	for i in 6:
+		await process_frame
+	check(lab.discovery.size == collection_size and lab.discovery.entries.size.x == list_width,
+		"The hydroxide detail keeps the collection and sidebar at the same width")
+	lab.discovery.hide()
 	var snapshot: Dictionary = main.save_service.snapshot(inventory, main.research)
 	var saved: Dictionary = main.save_service.validate(JSON.parse_string(JSON.stringify(snapshot)))
 	check(not saved.is_empty() and saved.inventory.sulfur_dioxide == 1 and saved.inventory.magnesium_hydroxide == 1
@@ -204,6 +219,12 @@ func check_lab_extensions(main) -> void:
 	await process_frame
 	lab._process(3)
 	check(inventory.outlets == {"magnesium_oxide": 1, "water": 1}, "Recover both starting substances")
+	lab.outlet_buttons.water.pressed.emit()
+	check(inventory.outlets == {"magnesium_oxide": 1} and lab.flask.last_products == inventory.outlets
+		and not lab.experiment.result.is_empty(), "Keep only MgO after collecting the water")
+	lab.outlet_buttons.magnesium_oxide.pressed.emit()
+	check(stand._displayed_reaction().is_empty() and stand.oxygen_target.visible and lab.experiment.result.is_empty()
+		and not lab.equation_label.visible and lab.return_button.disabled, "Last outlet returns the stand to its initial state")
 	lab._select_station("liquid")
 	for i in 2:
 		lab.rows.hydrogen_peroxide.button.pressed.emit()
@@ -213,6 +234,7 @@ func check_lab_extensions(main) -> void:
 	await process_frame
 	check(lab.experiment.is_running() and inventory.outlets.is_empty(), "Without catalyst the same portions take longer")
 	lab._process(5)
+	check(lab.temperature_label.text.contains("33 dní 8 h"), "Uncatalyzed peroxide uses its own observation scale")
 	check(inventory.outlets == {"water": 2, "oxygen": 1} and lab.process_notice.text.contains("v oboch pokusoch"), "Compare identical yields after both runs")
 	lab._return_sample()
 	check(timer.text == "Zrýchliť čas" and main.research.completed_experiments.has("peroxide_uncatalyzed"), "Time control resets while comparison persists")
