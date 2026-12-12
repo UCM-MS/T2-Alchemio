@@ -71,6 +71,8 @@ func _ready() -> void:
 	var loaded: Dictionary = save_service.load_progress() if persistence_enabled and not start_tutorial else {"status": "missing"}
 	if loaded.has("data"):
 		inventory.stock = loaded.data.inventory
+		inventory.measurements = loaded.data.measurements
+		inventory.expected_products = loaded.data.expected_products
 		inventory.robot_module = loaded.data.get("robot_module", "")
 		inventory.robot_weapon = loaded.data.robot_weapon
 		inventory.water_rifle_unlocked = loaded.data.water_rifle_unlocked

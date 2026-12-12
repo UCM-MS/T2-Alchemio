@@ -68,6 +68,11 @@ func run_checks() -> void:
 	main.laboratory.discovery.hide()
 	main.laboratory.return_button.pressed.emit()
 	main.inventory.credit({"hydrogen": 2})
+	main.laboratory._select_station("weighing")
+	for id in ["hydrogen", "hydrogen", "oxygen"]:
+		main.laboratory._add(id)
+	main.laboratory._record()
+	main.laboratory._select_station("combustion")
 	main.laboratory.refresh()
 	main.laboratory.rows.hydrogen.button.pressed.emit()
 	main.laboratory.rows.hydrogen.button.pressed.emit()
@@ -88,6 +93,15 @@ func run_checks() -> void:
 	await process_frame
 	main = new_main()
 	check(main.assembly_atoms.is_empty() and main.preview_page.board.graph.atoms.is_empty() and main.inventory.stock.water == 3, "Unfinished graph is excluded while stock survives")
+	check(main.inventory.measurements[0] == {"oxygen": 1, "hydrogen": 2} and main.inventory.expected_products == {"water": 2}, "Restore first measurement and reaction")
+	main.laboratory._select_station("weighing")
+	main.laboratory._add("water")
+	main.laboratory._add("water")
+	main.laboratory._record()
+	main.queue_free()
+	await process_frame
+	main = new_main()
+	check(main.inventory.stock.water == 3 and main.laboratory.notebook.comparison().verified, "Both measurements persist without duplicating stock")
 	main._request_new_game()
 	check(main.reset_confirmation.visible, "Reset requires confirmation")
 	await screenshot("a7-reset-confirmation")
@@ -99,6 +113,14 @@ func run_checks() -> void:
 	check(service.load_progress().data.researched.is_empty(), "Reset persists empty checkpoint")
 	main.queue_free()
 	await process_frame
+	check(service.load_progress().data.measurements == [{}, {}], "Reset clears notebook")
+	var old_save: Dictionary = service.snapshot(Inventory.new(), Research.new())
+	old_save.erase("measurements")
+	old_save.erase("expected_products")
+	old_save.completed_experiments = ["balance_hydrogen_combustion", "balance_peroxide_uncatalyzed"]
+	check(service.validate(old_save).measurements == [{}, {}], "Migrate former balance trials")
+	old_save.measurements = [{"water": 0.5}, {}]
+	check(service.validate(old_save).is_empty(), "Reject invalid measurements")
 	# Validation and recovery use only this isolated test file.
 	for invalid in [{}, {"version":"future","inventory":{},"researched":[]}, {"version":1,"inventory":{"water":-1},"researched":[]}, {"version":1,"inventory":{"water":1.5},"researched":[]}, {"version":1,"inventory":{"unknown":1},"researched":[]}]:
 		check(service.validate(invalid).is_empty(), "Reject malformed save")

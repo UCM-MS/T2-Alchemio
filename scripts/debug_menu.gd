@@ -127,6 +127,8 @@ func _build_reactions(parent: Control, lab: Experiment) -> void:
 	lab.available_elements.append("C")
 	for instrument_id in lab.catalog.instruments:
 		var instrument: Dictionary = lab.catalog.instruments[instrument_id]
+		if instrument.actions.is_empty():
+			continue
 		var column := combustion if instrument.station == "combustion" else other
 		var group := UI.column(UI.panel(column, UI.CARD, 13, 14), 6)
 		var header := UI.row(group, 8)

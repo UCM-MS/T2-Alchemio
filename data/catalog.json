@@ -40,9 +40,9 @@
     }
   ],
   "shop_offers": {
-    "Mg": {"name": "Horčík", "payment": "hydrogen", "price": 2},
-    "S": {"name": "Síra", "payment": "oxygen", "price": 2},
-    "Fe": {"name": "Železo", "payment": "hydrogen_peroxide", "price": 1}
+    "Mg": {"name": "Horčík", "payment": "hydrogen", "price": 2, "relative_atomic_mass": 24.305},
+    "S": {"name": "Síra", "payment": "oxygen", "price": 2, "relative_atomic_mass": 32.06},
+    "Fe": {"name": "Železo", "payment": "hydrogen_peroxide", "price": 1, "relative_atomic_mass": 55.845}
   },
   "substances": [
     {
@@ -542,10 +542,10 @@
       "name": "Hrdza",
       "formula": "Fe2O3·nH2O",
       "display_formula": "Hrdza",
-      "atoms": ["Fe", "O", "H"],
+      "atoms": ["Fe", "O", "O", "H"],
       "bonds": [],
       "assembly": false,
-      "model": "Zmes produktov korózie. Jednoduchý zápis hydratovaného oxidu je Fe₂O₃·nH₂O.",
+      "model": "Hrdza má premenlivé zloženie. Na váhach ju zastupuje FeOOH, teda jeden Fe, dva O a jeden H.",
       "fact": "Keď je železo v kontakte s vodou a kyslíkom, postupne sa na ňom tvorí hrdza.",
       "source": "https://edu.rsc.org/experiments/how-much-oxygen-is-used-when-iron-wool-rusts/453.article"
     }
@@ -592,9 +592,8 @@
     "balance": {
       "name": "Laboratórne váhy",
       "station": "weighing",
-      "actions": ["weigh"],
-      "models": ["hydrogen_combustion", "peroxide_uncatalyzed"],
-      "instruction": "Vlož 2 H₂ a 1 O₂ alebo 2 H₂O₂. Váhy merajú nádobu aj s obsahom. Odhadni, čo sa stane s hmotnosťou po reakcii."
+      "actions": [],
+      "instruction": "Odváž látky, zapíš meranie a po pokuse odváž všetky produkty."
     },
     "beaker": {
       "name": "Kadička",
@@ -653,10 +652,6 @@
     },
     "heat_sample": {
       "name": "Nahriať"
-    },
-    "weigh": {
-      "name": "Spustiť pokus",
-      "instruction": "Použi 2 H₂ a 1 O₂ alebo 2 H₂O₂."
     }
   },
   "experiments": {

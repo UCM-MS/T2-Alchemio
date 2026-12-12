@@ -5,7 +5,6 @@ signal reaction_completed(products: Dictionary, excess: Dictionary)
 const INITIAL_TEMPERATURE := 20.0
 const BOILING_TEMPERATURE := 100.0
 const REACTION_DURATION := 1.3
-const VESSEL_GRAMS := 100.0
 
 var catalog := AlphaCatalog.load_data()
 var formulas := {}
@@ -27,27 +26,32 @@ var warmup_remaining := 0.0
 func _init() -> void:
 	for element in catalog.elements:
 		atomic_masses[element.symbol] = element.relative_atomic_mass
+	for symbol in catalog.shop_offers:
+		atomic_masses[symbol] = catalog.shop_offers[symbol].relative_atomic_mass
 	for substance in AlphaCatalog.stock_items(catalog):
 		formulas[substance.id] = substance.display_formula
 		balance_atoms[substance.id] = substance.atoms
 
-# The model uses a mole per portion. Round only the final reading on the display.
+# One mole per portion. Use integer milligrams so equal compositions compare exactly.
 func weigh(portions: Dictionary) -> Dictionary:
 	var counts := {}
 	for id in portions:
 		for symbol in balance_atoms[id]:
 			counts[symbol] = int(counts.get(symbol, 0)) + int(portions[id])
-	var grams := VESSEL_GRAMS
+	var mg := 0
 	for symbol in counts:
-		grams += atomic_masses[symbol] * counts[symbol]
-	return {"grams": grams, "atoms": counts}
+		mg += roundi(atomic_masses[symbol] * 1000) * int(counts[symbol])
+	return {"mg": mg, "atoms": counts}
 
-func fits_balance(sample: Dictionary) -> bool:
-	for source_id in catalog.instruments.balance.models:
-		var limits: Dictionary = catalog.experiments[source_id].reactants
-		if sample.keys().all(func(id): return sample[id] <= limits.get(id, 0)):
-			return true
-	return false
+func grams(mg: int) -> String:
+	return ("%.3f g" % (mg / 1000.0)).replace(".", ",")
+
+func atom_summary(counts: Dictionary) -> String:
+	var parts := PackedStringArray()
+	for symbol in atomic_masses:
+		if counts.has(symbol):
+			parts.append("%s × %d" % [symbol, counts[symbol]])
+	return "    ".join(parts)
 
 func quantities(portions: Dictionary) -> String:
 	var parts := PackedStringArray()
@@ -132,8 +136,6 @@ func prepare(action: String, sample: Dictionary) -> Dictionary:
 		return _plan_carbon(sample)
 	if sample.is_empty():
 		return {"issue": catalog.actions[action].get("instruction", "Najprv vlož vzorku.")}
-	if action == "weigh" and not fits_balance(sample):
-		return {"issue": catalog.actions.weigh.instruction}
 	var candidates: Array[Dictionary] = []
 	for id in catalog.experiments:
 		var recipe: Dictionary = catalog.experiments[id]
@@ -194,8 +196,6 @@ func start(action: String, sample: Dictionary, outlets: Dictionary) -> bool:
 		return false
 	result.clear()
 	pending = plan
-	if instrument_id == "balance":
-		pending.before = weigh(sample)
 	mode = "off"
 	boiling = false
 	var recipe: Dictionary = catalog.experiments[plan.id]
@@ -235,8 +235,6 @@ func _finish_reaction(sample: Dictionary, outlets: Dictionary) -> void:
 	pending = {}
 	if not outlets.is_empty():
 		return
-	if plan.has("before") and sample != plan.consumed:
-		return
 	for id in plan.consumed:
 		if sample.get(id, 0) < plan.consumed[id]:
 			return
@@ -247,7 +245,5 @@ func _finish_reaction(sample: Dictionary, outlets: Dictionary) -> void:
 	outlets.merge(plan.products)
 	for id in outlets:
 		outlets[id] = int(outlets[id])
-	if instrument_id == "balance":
-		plan.after = weigh(outlets)
 	result = plan
 	reaction_completed.emit(outlets.duplicate(), sample.duplicate())

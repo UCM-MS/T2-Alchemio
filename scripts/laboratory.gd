@@ -21,7 +21,13 @@ var waste_bin: Control
 var flask: Control
 var solid_stand: SolidStand
 var balance: MassBalance
-var prediction: OptionButton
+var notebook := preload("res://scripts/measurement_notebook.gd").new()
+var notebook_button: Button
+var settings: VBoxContainer
+var sample_scroll: ScrollContainer
+var weigh_actions: HBoxContainer
+var record_button: Button
+var unload_button: Button
 var help_dialog: AcceptDialog
 var discovery: AcceptDialog
 var station_buttons := {}
@@ -61,6 +67,8 @@ func _ready() -> void:
 	actions.menu.pressed.connect(func(): menu_requested.emit())
 	collection_button = actions.collection
 	collection_button.pressed.connect(func(): discovery.show_collection())
+	notebook_button = UI.button(header, "Zápisník")
+	notebook_button.pressed.connect(notebook.open)
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(spacer)
@@ -86,7 +94,7 @@ func _ready() -> void:
 		"ĎALŠIE POKUSY\nNa plynovom horáku vyskúšaj 2 CO a O₂. Na stojane porovnaj síru s O₂ a síru s Fe. V kadičke spoj MgO s vodou a zrýchli čas. Vzniknutý Mg(OH)₂ potom zahrej na stojane.",
 		"RÝCHLOSŤ REAKCIE\nDo kadičky vlož 2 H₂O₂ a zvoľ rozklad bez katalyzátora. Odober produkty. Pokus zopakuj s ďalšími 2 H₂O₂ a katalyzátorom. Porovnaj časy a množstvo kyslíka.",
 		"ČASOZBER\nHodiny ukazujú približný čas pozorovania za konkrétnych podmienok. Reakcia môže pokračovať aj po skončení pozorovania. V hre dostaneš produkty podľa rovnice.",
-		"VÁŽENIE\nVáhy ukazujú hmotnosť nádoby (100 g) aj jej obsahu. Jedna porcia v modeli predstavuje jeden mol látky. Pred pokusom odhadni zmenu hmotnosti. Po pokuse porovnaj oba údaje ešte pred odobratím produktov.",
+		"VÁŽENIE\nNa váhy polož ľubovoľné látky. Jedna porcia predstavuje jeden mol. Zapíš hmotnosť, urob pokus na inom prístroji a odváž všetky produkty vrátane plynov aj zvyšných látok. Zapíš druhé meranie a v zápisníku porovnaj hmotnosti a počty atómov.",
 		"POSTUP\nUhlík odomkne prvé úspešné spaľovanie vodíka a prvá elektrolýza vody. V druhej etape dokonči oba pokusy s tuhým uhlíkom a over vplyv CO₂ na vodu. Doplnkové pokusy môžeš skúšať kedykoľvek po ich sprístupnení.",
 		"ULOŽENIE\nZásoba, objavy a dokončené pokusy sa ukladajú. Po načítaní sú všetky porcie späť v zásobe."
 	])))
@@ -133,12 +141,13 @@ func _ready() -> void:
 	balance = MassBalance.new()
 	balance.experiment = experiment
 	balance.portion_dropped.connect(_add)
+	balance.portion_removed.connect(_remove_portion)
 	instrument_view.add_child(balance)
 	balance.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	balance.hide()
 	# Reserve space for results so a new outlet cannot resize the apparatus.
 	var sample_details := UI.scroll_column(center)
-	var sample_scroll := sample_details.get_parent() as ScrollContainer
+	sample_scroll = sample_details.get_parent() as ScrollContainer
 	sample_scroll.size_flags_vertical = Control.SIZE_FILL
 	sample_scroll.custom_minimum_size.y = 146
 	sample_scroll.follow_focus = true
@@ -161,7 +170,17 @@ func _ready() -> void:
 		outlet_buttons[substance.id] = outlet
 	goals_label = UI.label(sample_details, "", 13, UI.MUTED)
 	goals_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var settings := UI.column(workspace, 10)
+	weigh_actions = UI.row(center, 10)
+	weigh_actions.alignment = BoxContainer.ALIGNMENT_CENTER
+	record_button = UI.button(weigh_actions, "Zapísať hmotnosť")
+	UI.primary(record_button)
+	record_button.pressed.connect(_record)
+	unload_button = UI.button(weigh_actions, "Vrátiť obsah")
+	unload_button.pressed.connect(_return_sample)
+	workspace.add_child(notebook)
+	notebook.setup(self, experiment)
+	notebook.changed.connect(_notes_changed)
+	settings = UI.column(workspace, 10)
 	settings.custom_minimum_size.x = 258
 	UI.label(settings, "Prístroj", 16, UI.TEXT, true)
 	instrument_select = OptionButton.new()
@@ -184,12 +203,6 @@ func _ready() -> void:
 	process_notice = UI.label(details, "", 15)
 	process_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var tool_buttons := UI.column(settings, 4)
-	prediction = OptionButton.new()
-	for choice in ["Hmotnosť po reakcii…", "Klesne", "Nezmení sa", "Stúpne"]:
-		prediction.add_item(choice)
-	prediction.set_item_disabled(0, true)
-	prediction.item_selected.connect(func(_index: int): _update_experiment())
-	tool_buttons.add_child(prediction)
 	heat_button = Button.new()
 	heat_button.text = "Nahriať"
 	heat_button.toggle_mode = true
@@ -252,6 +265,7 @@ func setup(state: RefCounted, research_state: RefCounted) -> void:
 	flask.inventory = state
 	solid_stand.inventory = state
 	balance.inventory = state
+	notebook.inventory = state
 	waste_bin.inventory = state
 	for row in rows.values():
 		row.button.inventory = state
@@ -262,7 +276,7 @@ func setup(state: RefCounted, research_state: RefCounted) -> void:
 	refresh()
 
 func _add(id: String) -> void:
-	if experiment.is_running() or not inventory.outlets.is_empty() or (station == "weighing" and not balance.accepts(id)):
+	if experiment.is_running() or not inventory.outlets.is_empty():
 		return
 	# CO from the stand is gaseous. Keep O₂ already added for the next reaction.
 	if experiment.instrument_id == "solid_stand" and id == "carbon_monoxide" and inventory.stock.get(id, 0) > 0:
@@ -275,6 +289,18 @@ func _add(id: String) -> void:
 		_reset_experiment()
 		progress_changed.emit()
 	refresh()
+
+func _remove_portion(id: String) -> void:
+	inventory.return_portion(id)
+	_notes_changed()
+
+func _record() -> void:
+	if inventory.record_mass():
+		_notes_changed()
+
+func _notes_changed() -> void:
+	refresh()
+	progress_changed.emit()
 
 func _discard_stock(id: String) -> void:
 	if not experiment.is_running() and inventory.take_from_stock(id):
@@ -289,7 +315,6 @@ func _return_sample() -> void:
 
 func _reset_experiment() -> void:
 	experiment.reset()
-	prediction.select(0)
 	result_message = ""
 	flask.elapsed = 0.0
 	solid_stand.elapsed = 0.0
@@ -320,8 +345,6 @@ func _collect_outlet(id: String) -> void:
 		progress_changed.emit()
 
 func _run_action(id: String) -> void:
-	if id == "weigh" and prediction.selected <= 0:
-		return
 	if id == "heat_sample" and experiment.is_preheating():
 		_reset_experiment()
 		refresh()
@@ -338,12 +361,8 @@ func _reaction_completed(products: Dictionary, excess: Dictionary) -> void:
 	result_message = "%s\n%s\nProdukty: %s. Zvyšok: %s." % [
 		recipe.name, recipe.explanation, experiment.quantities(products),
 		"žiadny" if excess.is_empty() else experiment.quantities(excess)]
+	inventory.track_reaction(experiment.result.consumed, products)
 	experiment_completed.emit(id, products)
-	if experiment.instrument_id == "balance":
-		var correct := prediction.selected == 2
-		var observation := "Aj kyslík zostal v nádobe." if products.has("oxygen") else "Z plynov vznikla voda."
-		result_message = "%s\n%s Atómy sa preskupili. Z uzavretej nádoby nič neuniklo, preto sa celková hmotnosť nezmenila." % [
-			"Správny odhad!" if correct else "Porovnaj obe merania.", observation]
 	if id in ["peroxide_decomposition", "peroxide_uncatalyzed"]:
 		var other := "peroxide_uncatalyzed" if id == "peroxide_decomposition" else "peroxide_decomposition"
 		if research.completed_experiments.has(other):
@@ -393,15 +412,20 @@ func _update_experiment() -> void:
 	var weighing := station == "weighing"
 	flask.visible = not using_stand and not weighing
 	balance.visible = weighing
-	prediction.visible = weighing
-	prediction.disabled = busy or not experiment.result.is_empty()
+	settings.visible = not weighing
+	sample_scroll.visible = not weighing
+	weigh_actions.visible = weighing
+	notebook.visible = weighing
+	balance.get_parent().custom_minimum_size.y = 330 if weighing else 174
 	if weighing:
-		balance.queue_redraw()
+		balance.refresh()
+		notebook.refresh()
+		unload_button.disabled = inventory.sample.is_empty()
+		record_button.disabled = unload_button.disabled or notebook.full()
+		record_button.tooltip_text = "Uvoľ miesto v zápisníku." if notebook.full() else ""
 	solid_stand.visible = using_stand
-	temperature_label.visible = beaker or using_stand or weighing
-	if weighing:
-		temperature_label.text = "Zákon zachovania hmotnosti"
-	elif using_stand:
+	temperature_label.visible = beaker or using_stand
+	if using_stand:
 		temperature_label.text = "Modelová teplota"
 	else:
 		temperature_label.text = "Teplota · %.0f °C" % experiment.temperature if can_heat else "Teplota · —"
@@ -442,10 +466,6 @@ func _update_experiment() -> void:
 			continue
 		var plan: Dictionary = experiment.prepare(id, inventory.sample)
 		var issue: String = plan.get("issue", "")
-		if id == "weigh" and issue.is_empty():
-			guidance = "Vzorka je pripravená. Ako sa zmení celková hmotnosť v uzavretej nádobe?"
-			if prediction.selected <= 0:
-				issue = "Najprv vyber svoj odhad."
 		if not inventory.outlets.is_empty():
 			issue = "Pred ďalším pokusom odober produkty."
 		button.disabled = busy or not issue.is_empty()
@@ -461,12 +481,8 @@ func _update_experiment() -> void:
 	equation_label.text = equation
 	equation_label.visible = not equation.is_empty()
 	process_notice.text = result_message if not result_message.is_empty() else guidance
-	if weighing and experiment.result.has("after") and inventory.outlets != experiment.result.products:
-		process_notice.text += "\nPo odbere váhy ukazujú už len nádobu a jej zvyšný obsah. Záznam merania zostáva."
 	if running:
-		if weighing:
-			process_notice.text = "Nádoba je uzavretá. Sleduj, ako sa atómy preskupujú."
-		elif preheating:
+		if preheating:
 			process_notice.text = "Vzorka sa zahrieva…"
 		elif timed:
 			process_notice.text = "Čas pozorovania ≈ %s\n%s" % [experiment.observation_time(reaction.id), temperature_label.tooltip_text]
@@ -520,7 +536,7 @@ func refresh() -> void:
 		has_stock = has_stock or row.row.visible
 		row.label.text = "×%d" % stock
 		row.status.text = "Atóm" if row.data.get("is_atom", false) or id in research.available_elements else ("Objavené" if research.researched.has(id) else "")
-		row.button.disabled = experiment.is_running() or not inventory.outlets.is_empty() or stock == 0 or (station == "weighing" and not balance.accepts(id))
+		row.button.disabled = experiment.is_running() or not inventory.outlets.is_empty() or stock == 0
 		var count: int = inventory.sample.get(id, 0)
 		var output: int = inventory.outlets.get(id, 0)
 		if count > 0:
@@ -545,6 +561,7 @@ func refresh() -> void:
 	_update_experiment()
 
 func close_dialogs() -> void:
+	notebook.dialog.hide()
 	help_dialog.hide()
 	discovery.hide()
 	discovery.pending.clear()

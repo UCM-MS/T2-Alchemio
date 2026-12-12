@@ -1,135 +1,124 @@
 extends "res://scripts/flask_drop_target.gd"
+## Tared scale. Every tile represents all portions of one stock item.
+
+signal portion_removed(id: String)
 
 const UI = preload("res://scripts/workspace_ui.gd")
-const CANVAS := Vector2(580, 310)
-const GLASS := Color("87becb")
-const HYDROGEN := Color("c8e9f2")
-const OXYGEN := Color("ff8a80")
-const SHAPES := {
-	"hydrogen": [Vector2(-11, 0), Vector2(11, 0)],
-	"oxygen": [Vector2(-15, 0), Vector2(15, 0)],
-	"water": [Vector2(0, -8), Vector2(-21, 10), Vector2(21, 10)],
-	"hydrogen_peroxide": [Vector2(-37, 13), Vector2(-15, -3), Vector2(15, 3), Vector2(37, -13)]
-}
-
+const GLASS := Color("709eae")
 var experiment: RefCounted
+var regions := {}
+var hovered := ""
+var shown_mg := 0.0
+var target_mg := 0
+var motion: Tween
+var reading := {}
 
-func accepts(id: String) -> bool:
-	if experiment.is_running() or not inventory.outlets.is_empty():
-		return false
-	var sample: Dictionary = inventory.sample.duplicate()
-	sample[id] = sample.get(id, 0) + 1
-	return experiment.fits_balance(sample)
+func _ready() -> void:
+	resized.connect(queue_redraw)
+	mouse_exited.connect(_hover.bind(""))
 
-func live_portions() -> Dictionary:
-	return inventory.outlets if experiment.result.has("after") else inventory.sample
+func refresh() -> void:
+	reading = experiment.weigh(inventory.sample)
+	if target_mg != reading.mg:
+		target_mg = reading.mg
+		if motion:
+			motion.kill()
+		if target_mg == 0 or not is_visible_in_tree():
+			shown_mg = target_mg
+		else:
+			motion = create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+			motion.tween_method(_display_mass, shown_mg, float(target_mg), 0.2)
+	_hover("")
+	queue_redraw()
 
-func _can_drop_data(at: Vector2, data: Variant) -> bool:
-	if not super._can_drop_data(at, data):
-		return false
-	if accepts(data.id):
-		return true
-	highlighted = false
-	return false
+func _display_mass(value: float) -> void:
+	shown_mg = value
+	queue_redraw()
+
+func _hover(id: String) -> void:
+	hovered = id
+	mouse_default_cursor_shape = CURSOR_ARROW if id.is_empty() else CURSOR_POINTING_HAND
+	tooltip_text = "" if id.is_empty() else "Vrátiť jednu porciu %s do zásoby" % experiment.formulas[id]
+	queue_redraw()
+
+func _gui_input(event: InputEvent) -> void:
+	if not (event is InputEventMouseMotion or event is InputEventMouseButton):
+		return
+	var id := ""
+	for key in regions:
+		if regions[key].has_point(event.position):
+			id = key
+			break
+	if hovered != id:
+		_hover(id)
+	if not id.is_empty() and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		accept_event()
+		portion_removed.emit(id)
+
+func _text(value: String, rect: Rect2, points: int, color: Color) -> void:
+	while points > 10 and UI.FONT.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x > rect.size.x:
+		points -= 1
+	var baseline := rect.get_center().y + (UI.FONT.get_ascent(points) - UI.FONT.get_descent(points)) * 0.5
+	draw_string(UI.FONT, Vector2(rect.position.x, baseline), value, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, points, color)
 
 func _draw() -> void:
-	if inventory == null or experiment == null:
+	if inventory == null or reading.is_empty():
 		return
-	var zoom := minf(size.x / CANVAS.x, size.y / CANVAS.y)
-	draw_set_transform((size - CANVAS * zoom) / 2.0, 0.0, Vector2.ONE * zoom)
-	var running: bool = experiment.is_running()
-	var plan: Dictionary = experiment.pending if running else experiment.result
-	var finished := plan.has("after")
-	var before: Dictionary = plan.before if plan.has("before") else experiment.weigh(inventory.sample)
-	var current: Dictionary = plan.after if finished else before
-	var opened: bool = finished and inventory.outlets != plan.products
-	var reading: Dictionary = experiment.weigh(live_portions()) if opened else current
-	var has_sample: bool = not before.atoms.is_empty()
-	draw_style_box(UI.box(UI.PANEL, UI.ACCENT if highlighted else UI.EDGE, 16, 0), Rect2(4, 4, 342, 302))
-	var heading := "Nádoba na váhach" if plan.is_empty() else "Uzavretá nádoba"
-	_text("Po odbere" if opened else heading, 24, 33, 17)
-	_text(_grams(experiment.VESSEL_GRAMS), 238, 33, 14, UI.MUTED)
-	draw_style_box(UI.box(Color("183c4c"), GLASS, 18, 0, 3), Rect2(44, 64, 262, 140))
-	draw_line(Vector2(54, 86), Vector2(54, 174), Color("b0ecf42a"), 5, true)
-	draw_style_box(UI.box(Color("476577"), GLASS, 5, 0), Rect2(38, 53, 274, 17))
-	draw_circle(Vector2(289, 61), 4, UI.MINT if not plan.is_empty() and not opened else UI.MUTED)
-	if running:
-		_draw_molecules(inventory.sample, plan.products, experiment.reaction_progress())
-	elif not live_portions().is_empty():
-		_draw_molecules(live_portions(), live_portions(), 0.0)
+	var w := size.x
+	var h := size.y
+	var base := h - 144.0
+	var rust: bool = inventory.sample.has("rust")
+	var chamber := Rect2(31, 48, w - 62, base - 52)
+	var outline := UI.MINT if highlighted else GLASS
+	_text("Laboratórne váhy" if inventory.sample.is_empty() else "Kliknutím na látku vrátiš jednu porciu", Rect2(0, 0, w, 31), 19 if inventory.sample.is_empty() else 15, UI.TEXT)
+	draw_style_box(UI.box(Color("143442"), outline, 16, 0, 2), chamber)
+	draw_style_box(UI.box(Color("234756"), outline, 5, 0), Rect2(24, 40, w - 48, 10))
+	draw_line(Vector2(41, 65), Vector2(41, base - 24), Color("a8e7ff28"), 4)
+	regions.clear()
+	if inventory.sample.is_empty():
+		_text("Polož látky na váhy", Rect2(40, chamber.get_center().y - 31, w - 80, 31), 19, UI.TEXT)
+		_text("Klikni na kartu alebo ju sem potiahni.", Rect2(40, chamber.get_center().y + 3, w - 80, 24), 14, UI.MUTED)
 	else:
-		_text("Vlož vzorku", 44, 139, 17, UI.MUTED, 262)
-	draw_style_box(UI.box(Color("69909d"), GLASS, 4, 0), Rect2(28, 202, 294, 10))
-	draw_style_box(UI.box(Color("304c5d"), Color("597888"), 10, 0), Rect2(44, 212, 262, 75))
-	draw_style_box(UI.box(Color("0b2028"), UI.EDGE, 6, 0), Rect2(60, 222, 230, 54))
-	_text(_grams(reading.grams), 60, 259, 29, UI.MINT, 230)
+		_draw_sample(chamber.grow(-13))
+	draw_style_box(UI.box(Color("527585"), GLASS, 6, 0), Rect2(16, base - 6, w - 32, 12))
+	draw_style_box(UI.box(Color("243f50"), Color("4d6e7d"), 13, 0), Rect2(40, base + 6, w - 80, 80))
+	draw_style_box(UI.box(Color("071d25"), UI.EDGE, 8, 0), Rect2(55, base + 16, w - 110, 58))
+	_text(experiment.grams(roundi(shown_mg)), Rect2(66, base + 16, w - 132, 58), 34, UI.MINT)
+	var summary: String = experiment.atom_summary(reading.atoms)
+	_text(summary if not summary.is_empty() else "0 atómov", Rect2(0, h - 52, w, 28), 16, UI.TEXT)
+	var note := "Model hrdze: FeOOH · Skutočné zloženie sa líši." if rust else "1 porcia = 1 mol   ·   Hmotnosť nádoby je odpočítaná"
+	_text(note, Rect2(0, h - 24, w, 22), 13, UI.MUTED)
 
-	draw_style_box(UI.box(UI.PANEL, UI.EDGE, 16, 0), Rect2(358, 4, 218, 302))
-	_text("Záznam merania", 376, 33, 17)
-	_text("Pred reakciou", 376, 64, 14, UI.MUTED)
-	_text(_grams(before.grams) if has_sample else "—", 376, 91, 23)
-	_text("Po reakcii", 376, 121, 14, UI.MUTED)
-	_text(_grams(current.grams) if finished else "—", 376, 148, 23, UI.MINT)
-	draw_line(Vector2(376, 165), Vector2(558, 165), UI.EDGE, 2)
-	_text("Rozdiel", 376, 192, 15, UI.MUTED)
-	_text(_grams(current.grams - before.grams) if finished else "—", 467, 192, 17, UI.MINT)
-	_text("Atómy pri meraní", 376, 228, 14, UI.MUTED)
-	for i in 2:
-		var symbol := "H" if i == 0 else "O"
-		var x := 391 + i * 87
-		_atom(symbol, Vector2(x, 263))
-		_text("× %d" % current.atoms.get(symbol, 0), x + 22, 269, 17)
-
-func _grams(value: float) -> String:
-	return ("%.2f g" % value).replace(".", ",")
-
-func _text(value: String, x: int, y: int, points: int, color := UI.TEXT, width := -1) -> void:
-	var alignment := HORIZONTAL_ALIGNMENT_CENTER if width > 0 else HORIZONTAL_ALIGNMENT_LEFT
-	draw_string(UI.FONT, Vector2(x, y), value, alignment, width, points, color)
-
-func _atom(symbol: String, point: Vector2) -> void:
-	var radius := 11.0 if symbol == "H" else 14.0
-	draw_circle(point, radius, HYDROGEN if symbol == "H" else OXYGEN, true, -1.0, true)
-	draw_string(UI.FONT, point + Vector2(-10, 5), symbol, HORIZONTAL_ALIGNMENT_CENTER, 20, 14, UI.BG)
-
-# Number each element separately so the same atoms move into the product molecules.
-func _layout(portions: Dictionary) -> Dictionary:
-	var molecules := []
-	for id in portions:
-		for i in int(portions[id]):
-			molecules.append(id)
-	var points := {}
-	var counts := {}
-	var edges := []
-	for i in molecules.size():
-		var id: String = molecules[i]
-		var center := Vector2(175, 135)
-		if molecules.size() == 2:
-			center.x += -58 if i == 0 else 58
-		elif molecules.size() == 3:
-			center = [Vector2(113, 109), Vector2(237, 109), Vector2(175, 169)][i]
-		var keys := []
-		for j in SHAPES[id].size():
-			var symbol: String = experiment.balance_atoms[id][j]
-			counts[symbol] = counts.get(symbol, 0) + 1
-			var key := symbol + str(counts[symbol])
-			points[key] = center + SHAPES[id][j]
-			keys.append(key)
-			if j > 0:
-				edges.append([keys[0 if id == "water" else j - 1], key])
-	return {"points": points, "edges": edges}
-
-func _draw_molecules(initial: Dictionary, products: Dictionary, progress: float) -> void:
-	var start := _layout(initial)
-	var finish := _layout(products) if progress > 0 else start
-	var t := smoothstep(0.15, 0.85, progress)
-	var points := {}
-	for key in start.points:
-		var origin: Vector2 = start.points[key]
-		var arc := Vector2(0, -18 if key.begins_with("H") else 18) * sin(t * PI)
-		points[key] = origin.lerp(finish.points[key], t) + arc
-	var opacity := clampf(absf(t - 0.5) * 3.0 - 0.5, 0.0, 1.0)
-	for edge in (start.edges if t < 0.5 else finish.edges):
-		draw_line(points[edge[0]], points[edge[1]], Color(GLASS, opacity), 5, true)
-	for key in points:
-		_atom(key[0], points[key])
+func _draw_sample(area: Rect2) -> void:
+	var count: int = inventory.sample.size()
+	var columns := mini(count, maxi(1, floori(area.size.x / 134)))
+	while columns < count and ceilf(float(count) / columns) * 32 > area.size.y:
+		columns += 1
+	var rows := ceili(float(count) / columns)
+	var cell := Vector2(minf(160, area.size.x / columns), minf(82, area.size.y / rows))
+	var i := 0
+	for id in inventory.sample:
+		var col := i % columns
+		var row := floori(float(i) / columns)
+		var occupied := mini(columns, count - row * columns)
+		var origin := area.get_center() + Vector2((col - occupied * 0.5) * cell.x, (row - rows * 0.5) * cell.y)
+		var rect := Rect2(origin, cell).grow(-3)
+		regions[id] = rect
+		var active: bool = id == hovered
+		draw_style_box(UI.box(UI.ACTIVE if active else UI.BG, UI.MINT if active else UI.EDGE, 8, 0), rect)
+		var label: String = "%s × %d" % [experiment.formulas[id], inventory.sample[id]]
+		var show_model := rect.size.y >= 57 and rect.size.x >= 90
+		if show_model:
+			var atoms: Array = experiment.balance_atoms[id]
+			var gap := minf(15, (rect.size.x - 26) / atoms.size())
+			for j in atoms.size():
+				var p := Vector2(rect.get_center().x + (j - (atoms.size() - 1) * 0.5) * gap, rect.position.y + 17 + 3 * (j % 2))
+				draw_circle(p, minf(gap * 0.55, 6 if atoms[j] == "H" else 8), UI.tint(atoms[j]), true, -1.0, true)
+		var text_box := rect.grow(-3)
+		if show_model:
+			text_box.position.y += 27
+			text_box.size.y -= 27
+		_text(label, text_box, 16, UI.TEXT)
+		if active and show_model:
+			draw_line(rect.position + Vector2(8, 10), rect.position + Vector2(17, 10), UI.MINT, 2)
+		i += 1

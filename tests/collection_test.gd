@@ -215,8 +215,8 @@ func check_debug_menu() -> void:
 		check(equation in formulas, "Debug formula available before unlock: " + id)
 	check("3 C + 2 O₂ → 2 CO + CO₂" in formulas and "4 Fe + 3 O₂ + 2n H₂O → 2 Fe₂O₃·nH₂O" in formulas,
 		"Mixed carbon and rust use formulas")
-	check(formulas.count("2 H₂O₂ → 2 H₂O + O₂") == 2 and formulas.count("2 H₂ + O₂ → 2 H₂O") == 2,
-		"Weighing has its own entries while the two peroxide modes share a beaker equation")
+	check(formulas.count("2 H₂O₂ → 2 H₂O + O₂") == 1 and formulas.count("2 H₂ + O₂ → 2 H₂O") == 1,
+		"The scale does not duplicate reactions in the developer menu")
 	check(game.inventory.stock == stock_before and "C" not in game.research.available_elements and lab.instrument_id == "burner",
 		"Browsing does not unlock elements, grant stock or change the current instrument")
 	menu.tools_tab.button_pressed = true

@@ -17,17 +17,6 @@ static func load_data() -> Dictionary:
 		push_error("Catalog root must be a dictionary")
 		return {}
 	var catalog: Dictionary = parser.data
-	# Reuse the chemistry, but record weighing separately from the original stage goals.
-	for source_id in catalog.instruments.balance.models:
-		var model: Dictionary = catalog.experiments[source_id].duplicate(true)
-		model.apparatus = "balance"
-		model.action = "weigh"
-		model.duration = 3.0
-		# Compare the sealed sample and the remaining portions against integer inventory counts.
-		for amounts in [model.reactants, model.products]:
-			for id in amounts:
-				amounts[id] = int(amounts[id])
-		catalog.experiments["balance_" + source_id] = model
 	for oxygen_count in range(3, int(catalog.collection.capacity) - 1):
 		catalog.substances.append(_polyoxide(oxygen_count))
 	return catalog

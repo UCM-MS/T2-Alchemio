@@ -10,6 +10,8 @@ var shop_offers: Dictionary
 var stock: Dictionary = {}
 var sample: Dictionary = {}
 var outlets: Dictionary = {}
+var measurements := [{}, {}]
+var expected_products := {}
 var robot_module := ""
 var robot_weapon := ATOM_RIFLE
 var water_rifle_unlocked := false
@@ -85,6 +87,45 @@ func add_to_sample(id: String) -> bool:
 		return false
 	sample[id] = sample.get(id, 0) + 1
 	return true
+
+func return_portion(id: String) -> void:
+	if not sample.has(id):
+		return
+	stock[id] += 1
+	sample[id] -= 1
+	if sample[id] == 0:
+		sample.erase(id)
+
+func record_mass() -> bool:
+	if sample.is_empty():
+		return false
+	for i in 2:
+		if measurements[i].is_empty():
+			measurements[i] = sample.duplicate()
+			return true
+	return false
+
+func erase_measurement(index: int) -> void:
+	measurements[index] = {}
+	if index == 0:
+		expected_products.clear()
+
+# Follow actual transformations of the first weighed batch, including excess and
+# repeated runs. Never infer that a reaction occurred from equal masses alone.
+func track_reaction(consumed: Dictionary, produced: Dictionary) -> void:
+	if measurements[0].is_empty() or not measurements[1].is_empty():
+		return
+	var batch: Dictionary = measurements[0] if expected_products.is_empty() else expected_products
+	for id in consumed:
+		if batch.get(id, 0) < consumed[id]:
+			return
+	expected_products = batch.duplicate()
+	for id in consumed:
+		expected_products[id] -= int(consumed[id])
+		if expected_products[id] == 0:
+			expected_products.erase(id)
+	for id in produced:
+		expected_products[id] = expected_products.get(id, 0) + int(produced[id])
 
 func return_sample() -> void:
 	credit(sample)

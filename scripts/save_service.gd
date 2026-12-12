@@ -18,6 +18,8 @@ func snapshot(inventory: RefCounted, research: RefCounted) -> Dictionary:
 	var data := {
 		"version": VERSION,
 		"inventory": totals,
+		"measurements": inventory.measurements.duplicate(true),
+		"expected_products": inventory.expected_products.duplicate(),
 		"robot_module": inventory.robot_module,
 		"robot_weapon": inventory.robot_weapon,
 		"water_rifle_unlocked": inventory.water_rifle_unlocked,
@@ -81,6 +83,8 @@ func validate(value: Variant) -> Dictionary:
 		if not value.get("completed_experiments") is Array or not value.get("legacy_carbon_unlocked", false) is bool:
 			return {}
 		for id in value.completed_experiments:
+			if id in ["balance_hydrogen_combustion", "balance_peroxide_uncatalyzed"]:
+				continue
 			if not id is String or not catalog.experiments.has(id) or catalog.experiments[id].products.is_empty():
 				return {}
 			completed[id] = true
@@ -103,6 +107,23 @@ func validate(value: Variant) -> Dictionary:
 			if (count is int or count is float) and is_finite(float(count)):
 				cart_delivery[id] = int(clampf(float(count), 0.0, Inventory.CART_QUOTA[id]))
 	var shop_offers: Dictionary = catalog.shop_offers if Inventory.cart_quota_met(cart_delivery) else {}
+	# Measurements are copies, never additional stock. Older saves have no notebook.
+	var measurements: Variant = value.get("measurements", [{}, {}])
+	if not measurements is Array or measurements.size() != 2:
+		return {}
+	var notes := []
+	for sample in [measurements[0], measurements[1], value.get("expected_products", {})]:
+		if not sample is Dictionary:
+			return {}
+		var portions := {}
+		for id in sample:
+			var count: Variant = sample[id]
+			if not totals.has(id) or not (count is int or count is float) or not is_finite(count) or count < 1 or count > MAX_PORTIONS or count != floorf(count):
+				return {}
+			if not Catalog.is_substance_available(known[id], available, shop_offers):
+				return {}
+			portions[id] = int(count)
+		notes.append(portions)
 	for id in known:
 		if (totals.get(id, 0) > 0 or researched.has(id)) and not Catalog.is_substance_available(known[id], available, shop_offers):
 			return {}
@@ -120,6 +141,8 @@ func validate(value: Variant) -> Dictionary:
 	var weapon := Inventory.WATER_RIFLE if water_unlocked and value.get("robot_weapon") == Inventory.WATER_RIFLE else Inventory.ATOM_RIFLE
 	return {
 		"inventory": totals,
+		"measurements": [notes[0], notes[1]],
+		"expected_products": notes[2],
 		"robot_module": module,
 		"robot_weapon": weapon,
 		"water_rifle_unlocked": water_unlocked,
