@@ -86,6 +86,10 @@ func run_checks() -> void:
 	lab._select_station("combustion")
 	check(_select(lab, "burner"), "Use the same burner for methane")
 	_run(main, "ignite", {"methane": 1, "oxygen": 2}, {"water": 2, "carbon_dioxide": 1})
+	lab.return_button.pressed.emit()
+	main.inventory.credit({"oxygen": 1})
+	_run(main, "ignite", {"carbon_monoxide": 2, "oxygen": 1}, {"carbon_dioxide": 2})
+	check(lab.equation_label.text == "2 CO + O₂ → 2 CO₂", "Burn the CO from incomplete combustion without creating water")
 	check(main.research.available_elements == ["H", "O", "C"] and unlocks == ["C"], "No nitrogen progression")
 	main.queue_free()
 	await process_frame

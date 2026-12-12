@@ -80,6 +80,8 @@ func _ready() -> void:
 	help.pressed.connect(func(): dialog.open("Ako používať laboratórium", "\n\n".join([
 		"POKUS\nVyber Kvapaliny alebo Spaľovanie a potom prístroj. Klikni na kartu látky alebo ju potiahni na stojan. Každá karta pridá jednu porciu. Výsledok závisí od vzorky a použitého nástroja.",
 		"VÝSLEDOK\nPo pokuse odober produkty z výstupov. Vrátiť obsah presunie do zásoby aj zvyšné reaktanty. Pri zmene prístroja sa všetok obsah vráti do zásoby.",
+		"ĎALŠIE POKUSY\nNa plynovom horáku vyskúšaj 2 CO a O₂. Na stojane porovnaj síru s O₂ a síru s Fe. V kadičke spoj MgO s vodou a zrýchli čas. Vzniknutý Mg(OH)₂ potom zahrej na stojane.",
+		"RÝCHLOSŤ REAKCIE\nDo kadičky vlož 2 H₂O₂ a zvoľ rozklad bez katalyzátora. Odober produkty. Pokus zopakuj s ďalšími 2 H₂O₂ a katalyzátorom. Porovnaj modelové časy a množstvo kyslíka.",
 		"POSTUP\nUhlík odomkne prvé úspešné spaľovanie vodíka a prvá elektrolýza vody. V druhej etape dokonči oba pokusy s tuhým uhlíkom a over vplyv CO₂ na vodu. Doplnkové pokusy môžeš skúšať kedykoľvek po ich sprístupnení.",
 		"ULOŽENIE\nZásoba, objavy a dokončené pokusy sa ukladajú. Po načítaní sú všetky porcie späť v zásobe."
 	])))
@@ -304,6 +306,15 @@ func _reaction_completed(products: Dictionary, excess: Dictionary) -> void:
 		recipe.name, recipe.explanation, experiment.quantities(products),
 		"žiadny" if excess.is_empty() else experiment.quantities(excess)]
 	experiment_completed.emit(id, products)
+	if id in ["peroxide_decomposition", "peroxide_uncatalyzed"]:
+		var other := "peroxide_uncatalyzed" if id == "peroxide_decomposition" else "peroxide_decomposition"
+		if research.completed_experiments.has(other):
+			result_message = "Z 2 H₂O₂ vznikli v oboch pokusoch 2 H₂O a 1 O₂. Katalyzátor skrátil čas rozkladu."
+		else:
+			var next_run := "bez katalyzátora" if id == "peroxide_decomposition" else "s katalyzátorom"
+			result_message = "Vznikli 2 H₂O a 1 O₂. Odober produkty a skús ďalšie 2 H₂O₂ %s." % next_run
+		if not excess.is_empty():
+			result_message += "\nZvyšok: " + experiment.quantities(excess)
 	refresh()
 	progress_changed.emit()
 
@@ -339,6 +350,7 @@ func _update_experiment() -> void:
 	var busy: bool = running or not inventory.outlets.is_empty()
 	var can_heat: bool = experiment.can_heat_water(inventory.sample) and not busy
 	var beaker: bool = experiment.instrument_id == "beaker"
+	var peroxide: bool = beaker and (inventory.sample.has("hydrogen_peroxide") or experiment.result.get("id") in ["peroxide_decomposition", "peroxide_uncatalyzed"])
 	var using_stand: bool = experiment.instrument_id == "solid_stand"
 	flask.visible = not using_stand
 	solid_stand.visible = using_stand
@@ -347,6 +359,8 @@ func _update_experiment() -> void:
 		temperature_label.text = "Modelová teplota"
 	else:
 		temperature_label.text = "Teplota · %.0f °C" % experiment.temperature if can_heat else "Teplota · —"
+	if peroxide:
+		temperature_label.text = "Modelový čas · 2 H₂O₂"
 	stand_heat_bar.visible = using_stand
 	stand_heat_bar.value = experiment.heat_level()
 	heat_button.visible = beaker
@@ -358,6 +372,11 @@ func _update_experiment() -> void:
 	heat_button.set_pressed_no_signal(experiment.mode == "heat")
 	cool_button.set_pressed_no_signal(experiment.mode == "cool")
 	var guidance: String = experiment.instrument.instruction
+	if peroxide:
+		guidance = "Vlož 2 H₂O₂. Porovnaj čas rozkladu bez katalyzátora a s ním. Na druhý pokus použi ďalšie 2 H₂O₂."
+	elif beaker and inventory.sample.has("magnesium_oxide"):
+		guidance = "Vlož MgO a H₂O, potom zrýchli čas. Sleduj bielu suspenziu."
+	action_buttons.accelerate_time.text = "Bez katalyzátora" if peroxide else experiment.catalog.actions.accelerate_time.name
 	for id in action_buttons:
 		var button: Button = action_buttons[id]
 		var available: bool = id in experiment.instrument.actions and experiment.is_available(experiment.catalog.actions[id])
@@ -386,12 +405,21 @@ func _update_experiment() -> void:
 			process_notice.text = "Vzorka sa zahrieva…"
 		elif experiment.pending.id == "iron_rusting":
 			process_notice.text = "Zrýchlený čas · %d %%" % int(experiment.reaction_progress() * 100)
+		elif peroxide:
+			process_notice.text = "Sleduj bubliny kyslíka.\nRozklad · %d %%" % int(experiment.reaction_progress() * 100)
+		elif experiment.pending.id == "magnesium_hydration":
+			process_notice.text = "Zrýchlený čas · Vzniká biela suspenzia."
+		elif experiment.pending.id == "magnesium_hydroxide_decomposition":
+			process_notice.text = "Vzorka prijíma teplo. Na chladnejšom skle sa tvoria kvapky vody."
+		elif experiment.pending.id == "sulfur_combustion":
+			process_notice.text = "Síra horí modrým plameňom."
 		elif experiment.pending.id == "magnesium_combustion":
 			process_notice.text = "Horčík žiari. Prebieha reakcia."
 		elif experiment.pending.id == "iron_sulfur_reaction":
 			process_notice.text = "Horák zhasol. Žiara sa šíri zmesou."
 		else:
 			process_notice.text = "Prebieha pokus…"
+	flask.completed_experiments = research.completed_experiments
 	flask.last_products = experiment.result.get("products", {})
 	flask.queue_redraw()
 	if using_stand:

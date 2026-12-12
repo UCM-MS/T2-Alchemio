@@ -502,6 +502,30 @@
       "source": "https://edu.rsc.org/feature/demystifying-scientific-symbolic-language/4015697.article"
     },
     {
+      "id": "magnesium_hydroxide",
+      "name": "Hydroxid horečnatý",
+      "formula": "Mg(OH)2",
+      "display_formula": "Mg(OH)₂",
+      "atoms": ["Mg", "O", "H", "O", "H"],
+      "bonds": [],
+      "assembly": false,
+      "model": "Na jeden ión Mg²⁺ pripadajú dva ióny OH⁻.",
+      "fact": "Hydroxid horečnatý je biela tuhá látka. Vo vode sa rozpúšťa len málo. Pri silnom zahrievaní sa rozkladá na oxid horečnatý a vodnú paru.",
+      "source": "https://www.mdpi.com/1996-1073/10/1/70"
+    },
+    {
+      "id": "sulfur_dioxide",
+      "name": "Oxid siričitý",
+      "formula": "SO2",
+      "display_formula": "SO₂",
+      "atoms": ["S", "O", "O"],
+      "bonds": [],
+      "assembly": false,
+      "model": "V ohnutej molekule sú na atóm síry naviazané dva atómy kyslíka.",
+      "fact": "Pri horení síry vzniká oxid siričitý. Je to bezfarebný jedovatý plyn, ktorý dráždi dýchacie cesty.",
+      "source": "https://chebig.sk/2025/11/28/chemicke-zlucovanie/"
+    },
+    {
       "id": "iron_sulfide",
       "name": "Sulfid železnatý",
       "formula": "FeS",
@@ -573,7 +597,7 @@
         "catalyst",
         "gas"
       ],
-      "instruction": "Vlož vzorku a vyber postup. Na hrdzavenie vlož železo a vodu, potom zrýchli čas."
+      "instruction": "Zrýchli čas pre Fe s vodou alebo MgO s vodou. Pri H₂O₂ porovnaj rozklad s katalyzátorom a bez neho."
     },
     "electrodes": {
       "name": "Elektrolyzér",
@@ -589,7 +613,7 @@
       "actions": [
         "ignite"
       ],
-      "instruction": "Pridaj plynné palivo a kyslík. V jednom pokuse použi jeden druh paliva."
+      "instruction": "Pridaj kyslík a jedno plynné palivo (H₂, CH₄ alebo CO)."
     },
     "solid_stand": {
       "name": "Stojan s horákom",
@@ -599,13 +623,13 @@
       "actions": [
         "heat_sample"
       ],
-      "instruction": "Polož tuhú vzorku na stojan. Pri horčíku a uhlíku pridaj kyslík do zóny Atmosféra."
+      "instruction": "K Mg, C alebo S pridaj O₂ do zóny Atmosféra. Zmes Fe a S alebo samotný Mg(OH)₂ zahrievaj bez pridania O₂."
     }
   },
   "actions": {
     "accelerate_time": {
       "name": "Zrýchliť čas",
-      "instruction": "Vlož do kadičky železo (Fe) a vodu (H₂O). Kyslík prichádza zo vzduchu."
+      "instruction": "Použi Fe s vodou, MgO s vodou alebo dve porcie H₂O₂."
     },
     "catalyst": {
       "name": "Pridať katalyzátor"
@@ -670,7 +694,55 @@
         "oxygen": 1
       },
       "action": "catalyst",
+      "duration": 1.3,
       "explanation": "Katalyzátor urýchlil rozklad. Vznikli kyslík a voda."
+    },
+    "peroxide_uncatalyzed": {
+      "name": "Rozklad bez katalyzátora",
+      "apparatus": "beaker",
+      "reactants": {"hydrogen_peroxide": 2},
+      "products": {"water": 2, "oxygen": 1},
+      "action": "accelerate_time",
+      "duration": 6.5,
+      "explanation": "Peroxid vodíka sa pomaly rozkladá aj bez katalyzátora."
+    },
+    "magnesium_hydration": {
+      "name": "Vznik hydroxidu horečnatého",
+      "apparatus": "beaker",
+      "reactants": {"magnesium_oxide": 1, "water": 1},
+      "products": {"magnesium_hydroxide": 1},
+      "action": "accelerate_time",
+      "duration": 3.2,
+      "explanation": "Oxid horečnatý sa spojil s vodou. Biely hydroxid horečnatý sa vo vode rozpúšťa len málo."
+    },
+    "magnesium_hydroxide_decomposition": {
+      "name": "Rozklad hydroxidu horečnatého",
+      "apparatus": "solid_stand",
+      "reactants": {"magnesium_hydroxide": 1},
+      "products": {"magnesium_oxide": 1, "water": 1},
+      "action": "heat_sample",
+      "warmup": 1.8,
+      "duration": 2.4,
+      "explanation": "Rozklad spotreboval teplo. Zostal biely MgO a vodná para sa po ochladení zmenila na kvapky."
+    },
+    "sulfur_combustion": {
+      "name": "Horenie síry",
+      "apparatus": "solid_stand",
+      "reactants": {"S": 1, "oxygen": 1},
+      "products": {"sulfur_dioxide": 1},
+      "action": "heat_sample",
+      "warmup": 1.4,
+      "duration": 2.2,
+      "explanation": "Síra horela modrým plameňom. Vznikol bezfarebný jedovatý plyn SO₂."
+    },
+    "carbon_monoxide_combustion": {
+      "name": "Horenie oxidu uhoľnatého",
+      "apparatus": "burner",
+      "requires_element": "C",
+      "reactants": {"carbon_monoxide": 2, "oxygen": 1},
+      "products": {"carbon_dioxide": 2},
+      "action": "ignite",
+      "explanation": "Jedovatý CO sa spojil s kyslíkom. Vznikol iba CO₂. V reaktantoch nebol vodík, preto nevznikla voda."
     },
     "iron_rusting": {
       "name": "Hrdzavenie železa",

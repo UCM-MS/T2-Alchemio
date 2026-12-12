@@ -8,6 +8,7 @@ const AMBER := Color("ffad60")
 
 var experiment: RefCounted
 var last_products := {}
+var completed_experiments := {}
 var elapsed := 0.0
 
 func _draw() -> void:
@@ -36,6 +37,8 @@ func _draw_beaker() -> void:
 	if id.is_empty():
 		if inventory.sample.has("hydrogen_peroxide"):
 			id = "peroxide_decomposition"
+		elif inventory.sample.has("magnesium_oxide"):
+			id = "magnesium_hydration"
 		elif inventory.sample.has("carbon_dioxide"):
 			id = "carbonation"
 	var running: bool = experiment.is_running()
@@ -45,12 +48,15 @@ func _draw_beaker() -> void:
 		fluid = Color("d7b956") if last_products.has("carbonated_water") else Color("64a780")
 		draw_polyline(PackedVector2Array([Vector2(246, 45), Vector2(153, 45), Vector2(153, 113)]), FRAME, 3, true)
 		_caption("CO₂", Vector2(218, 37))
-	elif id == "peroxide_decomposition":
-		draw_line(Vector2(192, 41), Vector2(154, 68), FRAME, 6, true)
-		draw_circle(Vector2(192, 41), 6, METAL)
-		if running:
+	elif id in ["peroxide_decomposition", "peroxide_uncatalyzed"]:
+		_draw_peroxide_times()
+		if running and id == "peroxide_decomposition":
+			draw_line(Vector2(192, 49), Vector2(154, 68), FRAME, 6, true)
+			draw_circle(Vector2(192, 49), 6, METAL)
 			draw_circle(Vector2(151, 76 + fmod(elapsed * 38, 20)), 3, FRAME)
-		_caption("Katalyzátor", Vector2(198, 64), 12)
+			_caption("Katalyzátor", Vector2(198, 64), 12)
+	elif id == "magnesium_hydration":
+		fluid = AQUA.lerp(Color("e5eef1"), experiment.reaction_progress())
 	else:
 		draw_rect(Rect2(105, 141, 100, 9), METAL)
 		if experiment.mode == "heat":
@@ -63,10 +69,36 @@ func _draw_beaker() -> void:
 	if rusting or (id.is_empty() and has_iron):
 		var progress: float = experiment.reaction_progress() if rusting else 0.0
 		_draw_iron_rod(progress, has_liquid)
+	elif id == "magnesium_hydration":
+		var progress: float = experiment.reaction_progress()
+		for i in 28:
+			var point := Vector2(118 + (i * 13) % 66, 131 - i % 4 - progress * (i * 11 % 31))
+			draw_circle(point, 2.4 - progress, Color.WHITE, true, -1.0, true)
+		_caption("Mg(OH)₂" if last_products.has("magnesium_hydroxide") else "MgO", Vector2(215, 120), 13)
+	elif running and id == "peroxide_uncatalyzed":
+		_bubbles(Vector2(147, 129), 2, 12, 38, Color("dbf6f7"))
 	elif running or experiment.boiling:
 		_bubbles(Vector2(127, 129), 6, 30, 38, Color("dbf6f7"))
 	elif id == "peroxide_decomposition" and inventory.sample.has("hydrogen_peroxide") and last_products.is_empty():
 		_bubbles(Vector2(153, 128), 1, 8, 34, FRAME)
+
+func _draw_peroxide_times() -> void:
+	# Both runs use the same two portions. Show the previous time across equipment changes.
+	var recipes: Dictionary = experiment.catalog.experiments
+	var scale: float = 86.0 / recipes.peroxide_uncatalyzed.duration
+	draw_style_box(UI.box(UI.PANEL, UI.EDGE, 6, 0), Rect2(6, 1, 298, 40))
+	for id in ["peroxide_uncatalyzed", "peroxide_decomposition"]:
+		var slow: bool = id == "peroxide_uncatalyzed"
+		var y := 15.0 if slow else 33.0
+		var active: bool = experiment.pending.get("id") == id
+		var measured: bool = completed_experiments.has(id) or active
+		var duration := float(recipes[id].get("duration", experiment.REACTION_DURATION))
+		var seconds: float = duration * experiment.reaction_progress() if active else duration
+		_caption("Bez katalyzátora" if slow else "S katalyzátorom", Vector2(16, y), 11)
+		draw_rect(Rect2(134, y - 8, 86, 7), UI.EDGE)
+		if measured:
+			draw_rect(Rect2(134, y - 8, seconds * scale, 7), AMBER if slow else UI.MINT)
+		_caption(("%.1f s" % seconds).replace(".", ",") if measured else "—", Vector2(235, y), 12)
 
 func _draw_iron_rod(progress: float, wet: bool) -> void:
 	var tip := Vector2(132, 62)
@@ -116,6 +148,8 @@ func _draw_burner() -> void:
 		fuel = "H₂"
 	elif inventory.sample.has("methane") or id == "combustion":
 		fuel = "CH₄"
+	elif inventory.sample.has("carbon_monoxide") or id == "carbon_monoxide_combustion":
+		fuel = "CO"
 	draw_line(Vector2(106, 137), Vector2(149, 137), METAL, 5, true)
 	draw_line(Vector2(196, 137), Vector2(156, 137), METAL, 5, true)
 	_caption(fuel, Vector2(75, 143))
@@ -129,7 +163,7 @@ func _draw_burner() -> void:
 		var flicker := sin(elapsed * 27) * 5
 		var flame := Color("91d8ed55") if hydrogen else Color("56b9ff")
 		draw_colored_polygon(PackedVector2Array([Vector2(145, 100), Vector2(154, 70 + flicker), Vector2(163, 100)]), flame)
-	if running or last_products.has("water"):
+	if (running and experiment.pending.products.has("water")) or last_products.has("water"):
 		for i in 3:
 			var y := 63.0 + fmod(elapsed * 16 + i * 8, 15)
 			draw_circle(Vector2(135 + i * 17, y), 2, FRAME, true, -1, true)

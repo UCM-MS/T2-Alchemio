@@ -68,6 +68,7 @@ func run_checks() -> void:
 	check(lab.flask.get_global_rect().is_equal_approx(flask_frame), "Electrolysis products keep the apparatus framing fixed")
 	check(discoveries == ["water", "oxygen", "hydrogen"], "Reaction discovers only the new product")
 	await check_shop_experiments(main)
+	await check_lab_extensions(main)
 	main.queue_free()
 	await process_frame
 	for failure in failures:
@@ -161,6 +162,60 @@ func check_shop_experiments(main) -> void:
 		"Discovered shop products survive validation in stock and at the outlet")
 	snapshot.cart_delivery = {}
 	check(main.save_service.validate(snapshot).is_empty(), "Shop products require the shop to be unlocked")
+
+func check_lab_extensions(main) -> void:
+	var lab = main.laboratory
+	var inventory = main.inventory
+	var stand = lab.solid_stand
+	lab._return_sample()
+	inventory.credit({"S": 1, "oxygen": 1, "hydrogen_peroxide": 2, "water": 1})
+	lab.refresh()
+	var heater: Button = lab.action_buttons.heat_sample
+	stand.sample_target._drop_data(Vector2.ZERO, {"type": "laboratory_portion", "id": "S", "inventory": inventory})
+	check(stand.oxygen_target.visible and heater.disabled, "Sulfur alone keeps both Fe and oxygen available")
+	stand.oxygen_target._drop_data(Vector2.ZERO, {"type": "laboratory_portion", "id": "oxygen", "inventory": inventory})
+	check(not heater.disabled, "Sulfur accepts O2 on the stand")
+	heater.pressed.emit()
+	lab._process(2)
+	await process_frame
+	lab._process(3)
+	check(inventory.outlets == {"sulfur_dioxide": 1} and main.research.researched.has("sulfur_dioxide"), "Sulfur produces SO2 before carbon unlocks")
+	lab.outlet_buttons.sulfur_dioxide.pressed.emit()
+	lab._select_station("liquid")
+	var timer: Button = lab.action_buttons.accelerate_time
+	lab.rows.water.button.pressed.emit()
+	check(timer.disabled, "Water alone cannot choose between rusting and hydration")
+	lab.rows.magnesium_oxide.button.pressed.emit()
+	check(not timer.disabled and not lab.heat_button.button_pressed, "Oxide from magnesium combustion can react with water")
+	timer.pressed.emit()
+	lab._process(1)
+	await process_frame
+	lab._process(3)
+	check(inventory.outlets == {"magnesium_hydroxide": 1}, "Hydration produces one hydroxide")
+	var snapshot: Dictionary = main.save_service.snapshot(inventory, main.research)
+	var saved: Dictionary = main.save_service.validate(JSON.parse_string(JSON.stringify(snapshot)))
+	check(not saved.is_empty() and saved.inventory.sulfur_dioxide == 1 and saved.inventory.magnesium_hydroxide == 1
+		and saved.researched.has("magnesium_hydroxide"), "Both new discoveries and unclaimed products survive a save")
+	lab._select_station("combustion")
+	stand.sample_target._drop_data(Vector2.ZERO, {"type": "laboratory_portion", "id": "magnesium_hydroxide", "inventory": inventory})
+	check(not stand.oxygen_target.visible and not heater.disabled, "Hydroxide requires no added oxygen")
+	heater.pressed.emit()
+	lab._process(2.5)
+	await process_frame
+	lab._process(3)
+	check(inventory.outlets == {"magnesium_oxide": 1, "water": 1}, "Recover both starting substances")
+	lab._select_station("liquid")
+	for i in 2:
+		lab.rows.hydrogen_peroxide.button.pressed.emit()
+	check(timer.text == "Bez katalyzátora" and not timer.disabled and not lab.action_buttons.catalyst.disabled, "Both peroxide variants are available")
+	timer.pressed.emit()
+	lab._process(2)
+	await process_frame
+	check(lab.experiment.is_running() and inventory.outlets.is_empty(), "Without catalyst the same portions take longer")
+	lab._process(5)
+	check(inventory.outlets == {"water": 2, "oxygen": 1} and lab.process_notice.text.contains("v oboch pokusoch"), "Compare identical yields after both runs")
+	lab._return_sample()
+	check(timer.text == "Zrýchliť čas" and main.research.completed_experiments.has("peroxide_uncatalyzed"), "Time control resets while comparison persists")
 
 func check(condition: bool, message: String) -> void:
 	if not condition:

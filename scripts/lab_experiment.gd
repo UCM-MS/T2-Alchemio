@@ -103,7 +103,11 @@ func prepare(action: String, sample: Dictionary) -> Dictionary:
 		return {"issue": catalog.actions[action].get("instruction", "Táto vzorka sa na zvolený postup nehodí.")}
 	if candidates.size() > 1:
 		if action == "heat_sample":
-			return {"issue": "Ku kyslíku pridaj tuhý uhlík (C) alebo horčík (Mg)."}
+			if sample.has("S"):
+				return {"issue": "K síre pridaj kyslík (O₂) alebo železo (Fe)."}
+			return {"issue": "Ku kyslíku pridaj síru (S), horčík (Mg) alebo uhlík (C)."}
+		if action == "accelerate_time":
+			return {"issue": "K vode pridaj železo (Fe) alebo oxid horečnatý (MgO)."}
 		return {"issue": "Pridaj jeden druh plynného paliva."}
 	var candidate: Dictionary = candidates[0]
 	var shortage := {}

@@ -8,7 +8,7 @@ func _initialize() -> void:
 	check(data.get("schema_version") == 2, "Catalog schema")
 	check(data.elements.map(func(element): return element.id) == ["H", "O", "C"], "Three progression elements")
 	var stock_substances: Array = data.substances.filter(func(item): return not item.get("transient", false))
-	check(stock_substances.size() == 17, "Seventeen catalogued substances with stock")
+	check(stock_substances.size() == 19, "Nineteen catalogued substances with stock")
 	var valences := {"H": 1, "O": 2, "C": 4}
 	var ids: Array[String] = []
 	for substance in data.get("substances", []):
