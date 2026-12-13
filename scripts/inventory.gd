@@ -96,6 +96,11 @@ func return_portion(id: String) -> void:
 	if sample[id] == 0:
 		sample.erase(id)
 
+func return_all_of(id: String) -> void:
+	if sample.has(id):
+		stock[id] += sample[id]
+		sample.erase(id)
+
 func record_mass() -> bool:
 	if sample.is_empty():
 		return false

@@ -26,9 +26,13 @@ var oxygen_target: DropTarget
 var elapsed := 0.0
 
 func _ready() -> void:
-	var solid_ids: Array[String] = [TutorialContent.MAGNESIUM_ID]
-	if not tutorial_mode:
-		solid_ids.append_array(["Fe", "S", "solid_carbon", "magnesium_hydroxide", "carbon_monoxide"])
+	var solid_ids: Array[String] = []
+	if tutorial_mode:
+		solid_ids.append(TutorialContent.MAGNESIUM_ID)
+	else:
+		for id in experiment.phases:
+			if experiment.phases[id] == "solid":
+				solid_ids.append(id)
 	sample_target = _add_target(solid_ids)
 	oxygen_target = _add_target([TutorialContent.OXYGEN_ID])
 	resized.connect(_layout_targets)
@@ -59,8 +63,11 @@ func _layout_targets() -> void:
 	queue_redraw()
 
 func refresh() -> void:
-	oxygen_target.visible = _displayed_reaction() not in ["iron_sulfur_reaction", "magnesium_hydroxide_decomposition"]
+	oxygen_target.visible = has_oxygen_inlet()
 	queue_redraw()
+
+func has_oxygen_inlet() -> bool:
+	return _displayed_reaction() not in ["iron_sulfur_reaction", "magnesium_hydroxide_decomposition"]
 
 func _displayed_reaction() -> String:
 	var id: String = experiment.pending.get("id", experiment.result.get("id", ""))
@@ -105,7 +112,13 @@ func _draw() -> void:
 		"carbon_combustion", "carbon_incomplete":
 			_draw_carbon(reacting)
 		_:
-			_caption("Miesto pre tuhú vzorku", Vector2(31, 69), 15, UI.MUTED)
+			if inventory.sample.is_empty() or inventory.sample.keys() == ["oxygen"]:
+				_caption("Miesto pre tuhú vzorku", Vector2(31, 69), 15, UI.MUTED)
+			else:
+				_caption("Tuhá vzorka", Vector2(31, 69), 15, UI.TEXT)
+				draw_style_box(UI.box(METAL, FRAME, 4, 0), Rect2(130, 133, 87, 11))
+				for i in 7:
+					draw_circle(Vector2(143 + 10 * i, 130 - 3 * (i % 3)), 5, UI.MUTED)
 	if id == "magnesium_hydroxide_decomposition":
 		draw_style_box(UI.box(UI.PANEL, UI.EDGE, 14, 0), ATMOSPHERE)
 		_caption("Pozorovanie", Vector2(350, 44), 18, UI.TEXT)

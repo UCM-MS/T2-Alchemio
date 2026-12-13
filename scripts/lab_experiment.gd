@@ -8,7 +8,10 @@ const REACTION_DURATION := 1.3
 
 var catalog := AlphaCatalog.load_data()
 var formulas := {}
+var phases := {}
 var balance_atoms := {}
+var molecule_bonds := {}
+var burner_recipes := {}
 var atomic_masses := {}
 var instrument_id := "burner"
 var instrument: Dictionary:
@@ -30,7 +33,50 @@ func _init() -> void:
 		atomic_masses[symbol] = catalog.shop_offers[symbol].relative_atomic_mass
 	for substance in AlphaCatalog.stock_items(catalog):
 		formulas[substance.id] = substance.display_formula
+		phases[substance.id] = substance.phase
 		balance_atoms[substance.id] = substance.atoms
+		molecule_bonds[substance.id] = substance.get("bonds", [])
+	for recipe in catalog.experiments.values():
+		if recipe.apparatus == "burner":
+			for id in recipe.reactants:
+				if id != "oxygen":
+					burner_recipes[id] = recipe
+
+func connected_fuel(sample: Dictionary) -> String:
+	for id in burner_recipes:
+		if sample.has(id):
+			return id
+	return ""
+
+# Each ignition runs one equation. Reconstruct the original sample after ignition
+# so collecting a product cannot change the measured balance of that run.
+func burner_balance(sample: Dictionary) -> Dictionary:
+	var before := sample.duplicate()
+	if not result.is_empty():
+		for id in result.consumed:
+			before[id] = before.get(id, 0) + int(result.consumed[id])
+	var fuel := connected_fuel(before)
+	var recipe: Dictionary = burner_recipes.get(fuel, {})
+	var required: Dictionary = recipe.get("reactants", {})
+	var participating := {}
+	var missing := {}
+	var excess := {}
+	for id in required:
+		participating[id] = mini(int(before.get(id, 0)), int(required[id]))
+		var delta := int(before.get(id, 0)) - int(required[id])
+		if delta < 0:
+			missing[id] = -delta
+		elif delta > 0:
+			excess[id] = delta
+	var products: Dictionary = recipe.get("products", {})
+	var after := products.duplicate()
+	after.merge(excess)
+	return {"fuel": fuel, "sample": before, "required": required, "missing": missing, "participating": weigh(participating).atoms,
+		"excess": excess, "products": products, "before": weigh(before), "after": weigh(after)}
+
+# Physical compatibility is independent of whether the mixture has a recipe.
+func accepts(id: String) -> bool:
+	return phases.has(id) and (phases[id] in instrument.get("phases", []) or id in instrument.get("inputs", []))
 
 # One mole per portion. Use integer milligrams so equal compositions compare exactly.
 func weigh(portions: Dictionary) -> Dictionary:
@@ -132,6 +178,9 @@ func set_mode(value: String, sample: Dictionary) -> void:
 func prepare(action: String, sample: Dictionary) -> Dictionary:
 	if action not in instrument.actions or not is_available(instrument) or not is_available(catalog.actions[action]):
 		return {"issue": "Tento nástroj nie je dostupný."}
+	for id in sample:
+		if not accepts(id):
+			return {"issue": "Táto látka nepatrí do zvoleného prístroja."}
 	if action == "heat_sample" and sample.has("solid_carbon"):
 		return _plan_carbon(sample)
 	if sample.is_empty():

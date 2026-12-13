@@ -97,16 +97,22 @@ func run_checks() -> void:
 	_run(main, "heat_sample", {"solid_carbon": 2, "oxygen": 1}, {"carbon_monoxide": 2})
 	lab.outlet_buttons.carbon_monoxide.pressed.emit()
 	lab.rows.oxygen.button.pressed.emit()
+	var co_stock: int = main.inventory.stock.carbon_monoxide
+	check(lab.rows.carbon_monoxide.button.disabled, "CO is not a solid")
 	lab.solid_stand.sample_target._drop_data(Vector2.ZERO, {"type": "laboratory_portion", "id": "carbon_monoxide", "inventory": main.inventory})
-	check(lab.experiment.instrument_id == "burner" and main.inventory.sample == {"oxygen": 1, "carbon_monoxide": 1}
-		and lab.action_buttons.ignite.disabled, "CO dropped on the stand switches to gas and keeps the oxygen")
-	_run(main, "ignite", {"carbon_monoxide": 1, "oxygen": 1}, {"carbon_dioxide": 2})
+	lab.rows.carbon_monoxide.button.pressed.emit()
+	check(lab.experiment.instrument_id == "solid_stand" and main.inventory.sample == {"oxygen": 1}
+		and main.inventory.stock.carbon_monoxide == co_stock, "Reject CO on the stand without changing the sample or stock")
+	check(_select(lab, "burner"), "Switch to the gas burner for CO")
+	_run(main, "ignite", {"carbon_monoxide": 2, "oxygen": 2}, {"carbon_dioxide": 2})
 	var old_oxygen: int = main.inventory.stock.oxygen
 	lab.outlet_buttons.carbon_dioxide.pressed.emit()
 	check(main.inventory.sample.is_empty() and main.inventory.stock.oxygen == old_oxygen + 1,
 		"Collecting the last product returns excess oxygen once")
 	check(main.research.available_elements == ["H", "O", "C"] and unlocks == ["C"], "No nitrogen progression")
 	await check_weighing(main)
+	check_instruments(main.laboratory)
+	check_burner(main.laboratory)
 	main.queue_free()
 	await process_frame
 	for failure in failures:
@@ -114,6 +120,131 @@ func run_checks() -> void:
 	if failures.is_empty():
 		print("PROGRESSION PASS: playable models, two stages, station switching, products and carbon gating")
 	quit(0 if failures.is_empty() else 1)
+
+func check_burner(lab) -> void:
+	var inventory = lab.inventory
+	lab.notebook._clear()
+	lab._select_station("combustion")
+	_select(lab, "burner")
+	inventory.credit({"oxygen": 8, "hydrogen": 4, "carbon_monoxide": 4, "methane": 3})
+	lab.refresh()
+	var burner = lab.burner
+	var panel = lab.atom_panel
+	var fuel: Dictionary = burner.ports[0]
+	var oxygen: Dictionary = burner.ports[1]
+	var initial: Dictionary = inventory.stock.duplicate()
+	burner.oxygen._drop_data(Vector2.ZERO, {"type": "laboratory_portion", "id": "methane", "inventory": inventory})
+	burner.fuel._drop_data(Vector2.ZERO, {"type": "laboratory_portion", "id": "oxygen", "inventory": inventory})
+	check(inventory.stock == initial and inventory.sample.is_empty(), "Reject both crossed connections")
+	lab._add("oxygen")
+	lab._add("hydrogen")
+	lab._add("methane")
+	check(panel.model.missing == {"hydrogen": 1} and lab.action_buttons.ignite.disabled, "One fuel only, missing hydrogen")
+	check(lab.rows.methane.button.disabled and not inventory.sample.has("methane"), "Fuel cannot be replaced without disconnecting")
+	fuel.plus.pressed.emit()
+	check(not lab.action_buttons.ignite.disabled and panel.model.before.atoms == {"H": 4, "O": 2}, "Two hydrogens enable ignition")
+	fuel.minus.pressed.emit()
+	fuel.remove.pressed.emit()
+	check(inventory.stock.hydrogen == initial.hydrogen and inventory.sample == {"oxygen": 1}, "Disconnect fuel independently")
+	lab._add("carbon_monoxide")
+	var co: Dictionary = panel._layout_molecules(panel.model.required, 0, 300)
+	check(co.atoms[2].ghost and co.atoms[3].ghost and not co.atoms[4].ghost, "Missing CO marks both atoms of CO, not the oxygen gas")
+	fuel.plus.pressed.emit()
+	oxygen.plus.pressed.emit()
+	check(panel.model.excess == {"oxygen": 1}, "Highlight extra oxygen")
+	lab._run_action("ignite")
+	check(fuel.plus.disabled and oxygen.minus.disabled and not fuel.remove.visible, "Lock connected bottles during ignition")
+	lab._unload_gas("oxygen", true)
+	lab.experiment.step(2, inventory.sample, inventory.outlets)
+	check(panel.model.before == panel.model.after and panel.model.before.mg == 120016, "Count unreacted oxygen on both sides")
+	check(not lab.burner_summary.text.contains("Časť"), "All products are present after ignition")
+	lab.verify_button.pressed.emit()
+	check(inventory.sample == {"carbon_dioxide": 2, "oxygen": 1} and lab.balance.reading.mg == 120016, "Move products and excess to the scale")
+	lab._return_sample()
+	lab._select_station("combustion")
+	lab._add("methane")
+	lab._add("oxygen")
+	check(panel.model.missing == {"oxygen": 1}, "Methane needs two portions of oxygen")
+	panel.preview.button_pressed = false
+	panel.toggle.button_pressed = false
+	check(not panel.canvas.visible and inventory.sample == {"methane": 1, "oxygen": 1}, "Collapsing the preview keeps both bottles")
+	panel.toggle.button_pressed = true
+	panel.preview.button_pressed = true
+	oxygen.plus.pressed.emit()
+	lab._run_action("ignite")
+	lab.experiment.step(2, inventory.sample, inventory.outlets)
+	check(panel.model.before == panel.model.after and panel.model.before.mg == 80039, "Full methane balance")
+	lab._collect_outlet("water")
+	var water: int = inventory.stock.water
+	check(lab.burner_summary.text.contains("Časť") and panel.model.after.mg == 80039, "Preserve the full result after partial collection")
+	lab.verify_button.pressed.emit()
+	check(inventory.sample == {"carbon_dioxide": 1} and inventory.stock.water == water, "Do not duplicate a collected product on the scale")
+	lab._return_sample()
+
+func check_instruments(lab) -> void:
+	var inventory = lab.inventory
+	var model = lab.experiment
+	inventory.cart_delivery = {"H": 2, "O": 2, "water": 2}
+	for id in inventory.stock:
+		inventory.credit({id: 10})
+	lab.refresh()
+	for tool in model.catalog.instruments:
+		lab._select_station(model.catalog.instruments[tool].station)
+		check(_select(lab, tool), "Available instrument: " + tool)
+		for id in inventory.stock:
+			var phase: String = model.phases[id]
+			var card: Button = lab.rows[id].button
+			check(card.get_parent() == lab.sections[phase].items, "Stock group: " + id)
+			var allowed := false
+			match tool:
+				"balance": allowed = true
+				"burner": allowed = id in ["oxygen", "hydrogen", "methane", "carbon_monoxide"]
+				"solid_stand": allowed = phase == "solid" or id == "oxygen"
+				"beaker": allowed = phase != "atom"
+				"electrodes": allowed = phase == "liquid"
+			var drop := {"type": "laboratory_portion", "id": id, "inventory": inventory}
+			var target = _drop_target(lab, id)
+			check(card.disabled != allowed and target._can_drop_data(Vector2.ZERO, drop) == allowed, "Input rules: %s / %s" % [tool, id])
+			if not allowed:
+				var stock: int = inventory.stock[id]
+				card.pressed.emit()
+				target._drop_data(Vector2.ZERO, drop)
+				check(inventory.stock[id] == stock and inventory.sample.is_empty(), "Reject incompatible item: " + id)
+		for key in model.catalog.experiments:
+			var recipe: Dictionary = model.catalog.experiments[key]
+			if recipe.apparatus != tool:
+				continue
+			for drag in [false, true]:
+				var inputs: Array = recipe.reactants.keys()
+				if drag:
+					inputs.reverse()
+				for id in inputs:
+					for i in int(recipe.reactants[id]):
+						if drag:
+							var target = _drop_target(lab, id)
+							check(target.visible, "Visible drop area: " + key)
+							target._drop_data(Vector2.ZERO, {"type": "laboratory_portion", "id": id, "inventory": inventory})
+						else:
+							check(not lab.rows[id].button.disabled, "Enabled ingredient: " + key)
+							lab.rows[id].button.pressed.emit()
+				if key == "boiling":
+					lab._set_tool("heat")
+					model.step(20, inventory.sample, inventory.outlets)
+					check(model.boiling, "Can boil water")
+				else:
+					var run: Button = lab.action_buttons[recipe.action]
+					check(run.visible and not run.disabled, "Ready after loading: " + key)
+					run.pressed.emit()
+					model.step(60, inventory.sample, inventory.outlets)
+					check(model.result.get("id") == key, "Completed with both input methods: " + key)
+				lab._return_sample()
+
+func _drop_target(lab, id: String) -> Control:
+	match lab.experiment.instrument_id:
+		"burner": return lab.burner.oxygen if id == "oxygen" else lab.burner.fuel
+		"balance": return lab.balance
+		"solid_stand": return lab.solid_stand.oxygen_target if id == "oxygen" else lab.solid_stand.sample_target
+		_: return lab.flask
 
 func check_weighing(main) -> void:
 	var lab = main.laboratory

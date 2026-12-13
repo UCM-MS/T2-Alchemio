@@ -41,7 +41,16 @@ func run_checks() -> void:
 					await RenderingServer.frame_post_draw
 					root.get_texture().get_image().save_png("res://artifacts/a3-help.png")
 					child.hide()
+		main.laboratory._select_station("combustion")
+		await process_frame
+		await process_frame
 		var card: Control = main.laboratory.rows.water.button
+		check(card.disabled, "Water cannot go into the gas burner")
+		await drag_card(card, main.laboratory.burner.fuel.get_global_rect().get_center())
+		check(main.inventory.stock.water == cycle + 1 and main.inventory.sample.is_empty(), "Wrong apparatus preserves stock")
+		main.laboratory._select_station("liquid")
+		await process_frame
+		await process_frame
 		await drag_card(card, Vector2(10, 10))
 		check(main.inventory.stock.water == cycle + 1 and main.inventory.sample.is_empty(), "Cancelled drag preserves stock")
 		await drag_card(card, main.laboratory.flask.get_global_rect().get_center())

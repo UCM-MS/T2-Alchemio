@@ -7,9 +7,12 @@ signal experiment_completed(id: String, products: Dictionary)
 const UI = preload("res://scripts/workspace_ui.gd")
 const WasteBin = preload("res://scripts/laboratory_bin.gd")
 const ReagentCard = preload("res://scripts/reagent_card.gd")
+const StockSection = preload("res://scripts/stock_section.gd")
 const Apparatus = preload("res://scripts/laboratory_apparatus.gd")
 const SolidStand = preload("res://scripts/magnesium_apparatus.gd")
 const MassBalance = preload("res://scripts/mass_balance.gd")
+const GasBurner = preload("res://scripts/gas_burner.gd")
+const BurnerBalance = preload("res://scripts/burner_balance.gd")
 const DiscoveryPanel = preload("res://scripts/discovery_panel.gd")
 const HelpDialog = preload("res://scripts/help_dialog.gd")
 const Experiment = preload("res://scripts/lab_experiment.gd")
@@ -21,6 +24,11 @@ var waste_bin: Control
 var flask: Control
 var solid_stand: SolidStand
 var balance: MassBalance
+var burner := GasBurner.new()
+var atom_panel := BurnerBalance.new()
+var burner_summary: Label
+var verify_button: Button
+var sample_actions: HBoxContainer
 var notebook := preload("res://scripts/measurement_notebook.gd").new()
 var notebook_button: Button
 var settings: VBoxContainer
@@ -51,6 +59,8 @@ var sample_label: Label
 var return_button: Button
 var empty_label: Label
 var cards_area: ScrollContainer
+var sections := {}
+var stock_instrument := ""
 var progress_label: Label
 var progress_bar: ProgressBar
 var goals_label: Label
@@ -90,6 +100,8 @@ func _ready() -> void:
 
 	help.pressed.connect(func(): dialog.open("Ako používať laboratórium", "\n\n".join([
 		"POKUS\nVyber Kvapaliny alebo Spaľovanie a potom prístroj. Klikni na kartu látky alebo ju potiahni na stojan. Každá karta pridá jednu porciu. Výsledok závisí od vzorky a použitého nástroja.",
+		"ZÁSOBA\nLátky sú rozdelené podľa skupenstva pri izbovej teplote. Samostatné atómy H a O môžeš odvážiť. Kliknutím na názov skupinu zbalíš. Sivé karty sa do vybraného prístroja nehodia. Aj tie môžeš presunúť do koša.",
+		"PLYNOVÝ HORÁK\nVľavo pripoj jedno palivo, vpravo kyslík. Tlačidlá + a − menia počet porcií, × odpojí fľašu. Náhľad ukazuje model jednej reakcie. Prerušované kruhy označujú chýbajúce atómy. Prebytočné porcie zostanú vo fľašiach. Na kontrolu zákona najprv odváž a zapíš vstupnú vzorku.",
 		"VÝSLEDOK\nPo pokuse odober produkty z výstupov. Vrátiť obsah presunie do zásoby aj zvyšné reaktanty. Pri zmene prístroja sa všetok obsah vráti do zásoby.",
 		"ĎALŠIE POKUSY\nNa plynovom horáku vyskúšaj 2 CO a O₂. Na stojane porovnaj síru s O₂ a síru s Fe. V kadičke spoj MgO s vodou a zrýchli čas. Vzniknutý Mg(OH)₂ potom zahrej na stojane.",
 		"RÝCHLOSŤ REAKCIE\nDo kadičky vlož 2 H₂O₂ a zvoľ rozklad bez katalyzátora. Odober produkty. Pokus zopakuj s ďalšími 2 H₂O₂ a katalyzátorom. Porovnaj časy a množstvo kyslíka.",
@@ -113,11 +125,15 @@ func _ready() -> void:
 	var workspace := UI.row(page, 26)
 	workspace.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var tray := UI.column(workspace, 10)
-	tray.custom_minimum_size.x = 230
+	tray.custom_minimum_size.x = 254
 	UI.label(tray, "Zásoba látok", 16, UI.TEXT, true)
 	empty_label = UI.label(tray, "Prázdna zásoba", 14, UI.MUTED)
 	var cards := UI.scroll_column(tray)
 	cards_area = cards.get_parent()
+	for phase in StockSection.TITLES:
+		var section := StockSection.new(phase)
+		cards.add_child(section)
+		sections[phase] = section
 	waste_bin = WasteBin.new()
 	tray.add_child(waste_bin)
 	waste_bin.portion_dropped.connect(_discard_stock)
@@ -132,6 +148,13 @@ func _ready() -> void:
 	flask.portion_dropped.connect(_add)
 	instrument_view.add_child(flask)
 	flask.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	burner.experiment = experiment
+	burner.portion_added.connect(_add)
+	burner.portion_removed.connect(_unload_gas)
+	instrument_view.add_child(burner)
+	burner.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	atom_panel.experiment = experiment
+	center.add_child(atom_panel)
 	solid_stand = SolidStand.new()
 	solid_stand.experiment = experiment
 	solid_stand.portion_dropped.connect(_add)
@@ -145,6 +168,8 @@ func _ready() -> void:
 	instrument_view.add_child(balance)
 	balance.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	balance.hide()
+	for target in [flask, solid_stand.sample_target, solid_stand.oxygen_target, balance, burner.fuel, burner.oxygen]:
+		target.can_load = _can_load
 	# Reserve space for results so a new outlet cannot resize the apparatus.
 	var sample_details := UI.scroll_column(center)
 	sample_scroll = sample_details.get_parent() as ScrollContainer
@@ -153,7 +178,7 @@ func _ready() -> void:
 	sample_scroll.follow_focus = true
 	sample_label = UI.label(sample_details, "", 15)
 	sample_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var sample_actions := UI.row(sample_details, 8)
+	sample_actions = UI.row(sample_details, 8)
 	return_button = UI.button(sample_actions, "Vrátiť obsah")
 	return_button.pressed.connect(_return_sample)
 	research_button = UI.button(sample_actions, "Karta látky")
@@ -202,6 +227,11 @@ func _ready() -> void:
 	details.add_child(stand_heat_bar)
 	process_notice = UI.label(details, "", 15)
 	process_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	burner_summary = UI.label(details, "", 15, UI.MINT)
+	burner_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	verify_button = UI.button(settings, "Overiť na váhach")
+	verify_button.tooltip_text = "Presunúť neodobraté produkty a zvyšné reaktanty na váhy."
+	verify_button.pressed.connect(_verify_burner)
 	var tool_buttons := UI.column(settings, 4)
 	heat_button = Button.new()
 	heat_button.text = "Nahriať"
@@ -233,12 +263,12 @@ func _ready() -> void:
 		var button := ReagentCard.new()
 		button.substance_id = substance.id
 		button.formula = substance.display_formula
-		button.tooltip_text = "Kliknutie alebo presunutie pridá jednu porciu do prístroja"
-		button.custom_minimum_size.y = 70 if substance.name.length() > 15 else 58
+		button.custom_minimum_size.y = 68 if substance.name.length() > 16 else 55
 		button.add_theme_stylebox_override("normal", UI.box(UI.CARD, Color.TRANSPARENT, 18, 8, 0))
 		button.add_theme_stylebox_override("hover", UI.box(Color("#285568"), UI.TEAL, 18, 8))
+		button.add_theme_stylebox_override("disabled", UI.box(UI.PANEL, UI.EDGE, 16, 8))
 		button.pressed.connect(_add.bind(substance.id))
-		cards.add_child(button)
+		sections[substance.phase].items.add_child(button)
 		var line := HBoxContainer.new()
 		line.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		line.offset_left = 9
@@ -253,7 +283,7 @@ func _ready() -> void:
 		content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var name_label := UI.label(content, substance.name, 16, UI.TEXT, true)
 		name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		var status := UI.label(content, "", 11, UI.MUTED)
+		var status := UI.label(content, "", 12, UI.MUTED)
 		var count := UI.label(line, "", 15)
 		rows[substance.id] = {"row": button, "label": count, "button": button, "data": substance, "status": status}
 
@@ -263,6 +293,9 @@ func setup(state: RefCounted, research_state: RefCounted) -> void:
 	research = research_state
 	discovery.research = research
 	flask.inventory = state
+	burner.inventory = state
+	atom_panel.toggle.button_pressed = true
+	atom_panel.preview.button_pressed = true
 	solid_stand.inventory = state
 	balance.inventory = state
 	notebook.inventory = state
@@ -270,21 +303,27 @@ func setup(state: RefCounted, research_state: RefCounted) -> void:
 	for row in rows.values():
 		row.button.inventory = state
 	station = "combustion"
+	stock_instrument = ""
 	experiment.instrument_id = "burner"
 	selected_instruments = {"combustion": "burner", "liquid": "beaker", "weighing": "balance"}
 	_reset_experiment()
 	refresh()
 
+func _compatible(id: String) -> bool:
+	if experiment.instrument_id == "burner" and id != "oxygen":
+		var fuel: String = experiment.connected_fuel(inventory.sample)
+		if not fuel.is_empty() and id != fuel:
+			return false
+	if experiment.instrument_id == "solid_stand" and id == "oxygen" and not solid_stand.has_oxygen_inlet():
+		return false
+	return experiment.accepts(id)
+
+func _can_load(id: String) -> bool:
+	return not experiment.is_running() and inventory.outlets.is_empty() and _compatible(id)
+
 func _add(id: String) -> void:
-	if experiment.is_running() or not inventory.outlets.is_empty():
+	if not _can_load(id):
 		return
-	# CO from the stand is gaseous. Keep O₂ already added for the next reaction.
-	if experiment.instrument_id == "solid_stand" and id == "carbon_monoxide" and inventory.stock.get(id, 0) > 0:
-		if not inventory.sample.keys().all(func(key): return key == "oxygen"):
-			process_notice.text = "CO patrí na plynový horák. Najprv vráť tuhú vzorku do zásoby."
-			return
-		experiment.instrument_id = "burner"
-		selected_instruments[station] = "burner"
 	if inventory.add_to_sample(id):
 		_reset_experiment()
 		progress_changed.emit()
@@ -292,6 +331,27 @@ func _add(id: String) -> void:
 
 func _remove_portion(id: String) -> void:
 	inventory.return_portion(id)
+	_notes_changed()
+
+func _unload_gas(id: String, all: bool) -> void:
+	if experiment.instrument_id != "burner" or not _can_load(id) or not inventory.sample.has(id):
+		return
+	if all:
+		inventory.return_all_of(id)
+	else:
+		inventory.return_portion(id)
+	_reset_experiment()
+	_notes_changed()
+
+func _verify_burner() -> void:
+	if experiment.instrument_id != "burner" or experiment.result.is_empty() or inventory.outlets.is_empty():
+		return
+	# Move the remaining contents directly, without retrieving already collected products.
+	inventory.sample.merge(inventory.outlets)
+	inventory.outlets.clear()
+	station = "weighing"
+	experiment.instrument_id = "balance"
+	_reset_experiment()
 	_notes_changed()
 
 func _record() -> void:
@@ -400,7 +460,7 @@ func _process(delta: float) -> void:
 	elif solid_stand.visible:
 		solid_stand.queue_redraw()
 
-func _update_experiment() -> void:
+func _update_experiment(sample_changed := false) -> void:
 	var running: bool = experiment.is_running()
 	var preheating: bool = experiment.is_preheating()
 	garage_button.disabled = running
@@ -410,13 +470,38 @@ func _update_experiment() -> void:
 	var peroxide: bool = beaker and (inventory.sample.has("hydrogen_peroxide") or experiment.result.get("id") in ["peroxide_decomposition", "peroxide_uncatalyzed"])
 	var using_stand: bool = experiment.instrument_id == "solid_stand"
 	var weighing := station == "weighing"
-	flask.visible = not using_stand and not weighing
+	var burning: bool = experiment.instrument_id == "burner"
+	flask.visible = not using_stand and not weighing and not burning
+	burner.visible = burning
+	atom_panel.visible = burning
+	sample_scroll.custom_minimum_size.y = 84 if burning else 146
+	sample_label.visible = not burning
+	sample_actions.visible = not burning or inventory.outlets.is_empty()
+	output_row.visible = not inventory.outlets.is_empty()
+	burner_summary.visible = burning and not experiment.result.is_empty()
+	verify_button.visible = burner_summary.visible
+	if burning:
+		if running and not sample_changed:
+			burner.queue_redraw()
+			atom_panel.canvas.queue_redraw()
+		else:
+			var data: Dictionary = experiment.burner_balance(inventory.sample)
+			burner.refresh(data)
+			atom_panel.refresh(data)
+			if burner_summary.visible:
+				var summary := PackedStringArray(["Výpočet   ·   pred → po"])
+				for symbol in data.before.atoms:
+					summary.append("%s    %d → %d" % [symbol, data.before.atoms[symbol], data.after.atoms[symbol]])
+				summary.append("%s → %s" % [experiment.grams(data.before.mg), experiment.grams(data.after.mg)])
+				if inventory.outlets.size() < experiment.result.products.size():
+					summary.append("Časť produktov už máš v zásobe. Odvážiš iba zvyšný obsah.")
+				burner_summary.text = "\n".join(summary)
 	balance.visible = weighing
 	settings.visible = not weighing
 	sample_scroll.visible = not weighing
 	weigh_actions.visible = weighing
 	notebook.visible = weighing
-	balance.get_parent().custom_minimum_size.y = 330 if weighing else 174
+	balance.get_parent().custom_minimum_size.y = 330 if weighing else (218 if burning else 174)
 	if weighing:
 		balance.refresh()
 		notebook.refresh()
@@ -449,10 +534,12 @@ func _update_experiment() -> void:
 	heat_button.set_pressed_no_signal(experiment.mode == "heat")
 	cool_button.set_pressed_no_signal(experiment.mode == "cool")
 	var guidance: String = experiment.instrument.instruction
-	if experiment.instrument_id == "burner" and inventory.sample.has("carbon_monoxide"):
-		guidance = "2 CO + O₂ → 2 CO₂\nCO: %d / 2     O₂: %d / 1" % [inventory.sample.carbon_monoxide, inventory.sample.get("oxygen", 0)]
-	elif using_stand and inventory.stock.carbon_monoxide > 0 and inventory.sample.is_empty():
-		guidance = "Vyber CO a prístroj sa prepne na plynový horák.\n2 CO + O₂ → 2 CO₂\n\n" + guidance
+	if burning:
+		guidance = "Vľavo pripoj palivo, vpravo kyslík. Klikni na kartu alebo ju potiahni na príslušné miesto.\n\nTlačidlami + a − uprav porcie. Tlačidlom × odpoj fľašu."
+		if not inventory.sample.is_empty():
+			guidance = "Jedno zapálenie spustí jeden pokus. Prebytočné porcie zostanú vo fľašiach."
+			if not burner.model.missing.is_empty():
+				guidance = "Prerušované krúžky v náhľade označujú chýbajúce atómy."
 	if peroxide:
 		guidance = "Vlož 2 H₂O₂. Porovnaj čas rozkladu bez katalyzátora a s ním. Na druhý pokus použi ďalšie 2 H₂O₂."
 	elif beaker and inventory.sample.has("magnesium_oxide"):
@@ -461,7 +548,7 @@ func _update_experiment() -> void:
 	for id in action_buttons:
 		var button: Button = action_buttons[id]
 		var available: bool = id in experiment.instrument.actions and experiment.is_available(experiment.catalog.actions[id])
-		button.visible = available
+		button.visible = available and not verify_button.visible
 		if not available:
 			continue
 		var plan: Dictionary = experiment.prepare(id, inventory.sample)
@@ -473,7 +560,7 @@ func _update_experiment() -> void:
 		if id == "heat_sample":
 			button.text = "Vypnúť horák" if preheating else experiment.catalog.actions[id].name
 			button.disabled = button.disabled and not preheating
-		if not inventory.sample.is_empty() and experiment.instrument.actions.size() == 1 and not issue.is_empty():
+		if not inventory.sample.is_empty() and experiment.instrument.actions.size() == 1 and not issue.is_empty() and not burning:
 			guidance += "\n" + issue
 	var equation: String = experiment.result_equation()
 	if experiment.boiling or (can_heat and not result_message.is_empty() and equation.is_empty()):
@@ -525,18 +612,69 @@ func _investigate() -> void:
 	if research.researched.has(id):
 		discovery.show_substance(id)
 
+func _order_stock() -> void:
+	if stock_instrument == experiment.instrument_id:
+		return
+	stock_instrument = experiment.instrument_id
+	cards_area.scroll_vertical = 0
+	var order: Array = experiment.instrument.get("phases", []).duplicate()
+	for id in experiment.instrument.get("inputs", []):
+		var phase: String = experiment.phases[id]
+		if phase not in order:
+			order.append(phase)
+	for phase in sections:
+		if phase not in order:
+			order.append(phase)
+	for i in order.size():
+		var section: StockSection = sections[order[i]]
+		section.get_parent().move_child(section, i)
+		section.header.button_pressed = true
+		var position := 0
+		for id in rows:
+			if experiment.phases[id] == section.phase and experiment.accepts(id):
+				section.items.move_child(rows[id].button, position)
+				position += 1
+
+func _refresh_card(row: Dictionary, id: String, stock: int) -> void:
+	var button: ReagentCard = row.button
+	button.visible = stock > 0
+	button.disabled = stock == 0 or not _can_load(id)
+	if stock == 0:
+		return
+	var compatible := _compatible(id)
+	button.discard_only = not compatible and not experiment.is_running() and inventory.outlets.is_empty()
+	button.modulate = Color.WHITE if compatible else Color("b4c1c9")
+	row.label.text = "×%d" % stock
+	if compatible:
+		button.tooltip_text = "Kliknutím alebo presunutím pridáš jednu porciu."
+		row.status.text = "Objavené" if research.researched.has(id) else ""
+	else:
+		var destination := "Kadička"
+		if experiment.instrument_id == "burner" and id in experiment.burner_recipes:
+			destination = "Odpoj palivo"
+		elif row.data.phase == "atom":
+			destination = "Váženie"
+		elif id in experiment.catalog.instruments.burner.inputs:
+			destination = "Plynový horák"
+		elif row.data.phase == "solid" and experiment.is_available(experiment.catalog.instruments.solid_stand):
+			destination = "Stojan s horákom"
+		row.status.text = "→ " + destination
+		button.tooltip_text = "%s túto látku neprijíma. Vhodný prístroj je %s." % [experiment.instrument.name, destination]
+		if experiment.instrument_id == "burner" and id in experiment.burner_recipes:
+			button.tooltip_text = "Pred zmenou paliva odpoj pripojenú fľašu tlačidlom ×."
+	row.status.visible = not row.status.text.is_empty()
+
 func refresh() -> void:
 	_refresh_choices()
+	_order_stock()
 	var contents := PackedStringArray()
-	var has_stock := false
+	var counts := {}
 	for id in rows:
 		var row: Dictionary = rows[id]
 		var stock: int = inventory.stock[id]
-		row.row.visible = stock > 0
-		has_stock = has_stock or row.row.visible
-		row.label.text = "×%d" % stock
-		row.status.text = "Atóm" if row.data.get("is_atom", false) or id in research.available_elements else ("Objavené" if research.researched.has(id) else "")
-		row.button.disabled = experiment.is_running() or not inventory.outlets.is_empty() or stock == 0
+		_refresh_card(row, id, stock)
+		if stock > 0:
+			counts[row.data.phase] = counts.get(row.data.phase, 0) + 1
 		var count: int = inventory.sample.get(id, 0)
 		var output: int = inventory.outlets.get(id, 0)
 		if count > 0:
@@ -544,7 +682,9 @@ func refresh() -> void:
 		if id in outlet_buttons:
 			outlet_buttons[id].visible = output > 0
 			outlet_buttons[id].text = "Odobrať %s × %d" % [row.data.display_formula, output]
-	empty_label.visible = not has_stock
+	for phase in sections:
+		sections[phase].set_count(counts.get(phase, 0))
+	empty_label.visible = counts.is_empty()
 	sample_label.text = "Vzorka: " + (", ".join(contents) if not contents.is_empty() else "prázdna")
 	return_button.disabled = experiment.is_running() or (contents.is_empty() and inventory.outlets.is_empty())
 	research_button.disabled = not research.researched.has(research.sample_id(inventory.sample))
@@ -558,7 +698,7 @@ func refresh() -> void:
 		if not research.completed_experiments.has(id):
 			next_experiments.append(experiment.catalog.experiments[id].name)
 	goals_label.text = "Etapa dokončená." if next_experiments.is_empty() else "Zostáva: " + " · ".join(next_experiments)
-	_update_experiment()
+	_update_experiment(true)
 
 func close_dialogs() -> void:
 	notebook.dialog.hide()
