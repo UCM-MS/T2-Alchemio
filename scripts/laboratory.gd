@@ -9,6 +9,7 @@ const WasteBin = preload("res://scripts/laboratory_bin.gd")
 const ReagentCard = preload("res://scripts/reagent_card.gd")
 const Apparatus = preload("res://scripts/laboratory_apparatus.gd")
 const SolidStand = preload("res://scripts/magnesium_apparatus.gd")
+const MassBalance = preload("res://scripts/mass_balance.gd")
 const DiscoveryPanel = preload("res://scripts/discovery_panel.gd")
 const HelpDialog = preload("res://scripts/help_dialog.gd")
 const Experiment = preload("res://scripts/lab_experiment.gd")
@@ -19,6 +20,14 @@ var research: RefCounted
 var waste_bin: Control
 var flask: Control
 var solid_stand: SolidStand
+var balance: MassBalance
+var notebook := preload("res://scripts/measurement_notebook.gd").new()
+var notebook_button: Button
+var settings: VBoxContainer
+var sample_scroll: ScrollContainer
+var weigh_actions: HBoxContainer
+var record_button: Button
+var unload_button: Button
 var help_dialog: AcceptDialog
 var discovery: AcceptDialog
 var station_buttons := {}
@@ -58,6 +67,8 @@ func _ready() -> void:
 	actions.menu.pressed.connect(func(): menu_requested.emit())
 	collection_button = actions.collection
 	collection_button.pressed.connect(func(): discovery.show_collection())
+	notebook_button = UI.button(header, "Zápisník")
+	notebook_button.pressed.connect(notebook.open)
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(spacer)
@@ -80,14 +91,19 @@ func _ready() -> void:
 	help.pressed.connect(func(): dialog.open("Ako používať laboratórium", "\n\n".join([
 		"POKUS\nVyber Kvapaliny alebo Spaľovanie a potom prístroj. Klikni na kartu látky alebo ju potiahni na stojan. Každá karta pridá jednu porciu. Výsledok závisí od vzorky a použitého nástroja.",
 		"VÝSLEDOK\nPo pokuse odober produkty z výstupov. Vrátiť obsah presunie do zásoby aj zvyšné reaktanty. Pri zmene prístroja sa všetok obsah vráti do zásoby.",
+		"ĎALŠIE POKUSY\nNa plynovom horáku vyskúšaj 2 CO a O₂. Na stojane porovnaj síru s O₂ a síru s Fe. V kadičke spoj MgO s vodou a zrýchli čas. Vzniknutý Mg(OH)₂ potom zahrej na stojane.",
+		"RÝCHLOSŤ REAKCIE\nDo kadičky vlož 2 H₂O₂ a zvoľ rozklad bez katalyzátora. Odober produkty. Pokus zopakuj s ďalšími 2 H₂O₂ a katalyzátorom. Porovnaj časy a množstvo kyslíka.",
+		"ČASOZBER\nHodiny ukazujú približný čas pozorovania za konkrétnych podmienok. Reakcia môže pokračovať aj po skončení pozorovania. V hre dostaneš produkty podľa rovnice.",
+		"VÁŽENIE\nNa váhy polož ľubovoľné látky. Jedna porcia predstavuje jeden mol. Zapíš hmotnosť, urob pokus na inom prístroji a odváž všetky produkty vrátane plynov aj zvyšných látok. Zapíš druhé meranie a v zápisníku porovnaj hmotnosti a počty atómov.",
 		"POSTUP\nUhlík odomkne prvé úspešné spaľovanie vodíka a prvá elektrolýza vody. V druhej etape dokonči oba pokusy s tuhým uhlíkom a over vplyv CO₂ na vodu. Doplnkové pokusy môžeš skúšať kedykoľvek po ich sprístupnení.",
 		"ULOŽENIE\nZásoba, objavy a dokončené pokusy sa ukladajú. Po načítaní sú všetky porcie späť v zásobe."
 	])))
 	var station_row := UI.row(page, 10)
 	var station_group := ButtonGroup.new()
-	for id in ["combustion", "liquid"]:
+	var stations := {"combustion": "Spaľovanie", "liquid": "Kvapaliny a roztoky", "weighing": "Váženie"}
+	for id in stations:
 		var button := Button.new()
-		button.text = "Kvapaliny a roztoky" if id == "liquid" else "Spaľovanie"
+		button.text = stations[id]
 		button.custom_minimum_size = Vector2(210, 44)
 		button.toggle_mode = true
 		button.button_group = station_group
@@ -122,9 +138,16 @@ func _ready() -> void:
 	instrument_view.add_child(solid_stand)
 	solid_stand.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	solid_stand.hide()
+	balance = MassBalance.new()
+	balance.experiment = experiment
+	balance.portion_dropped.connect(_add)
+	balance.portion_removed.connect(_remove_portion)
+	instrument_view.add_child(balance)
+	balance.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	balance.hide()
 	# Reserve space for results so a new outlet cannot resize the apparatus.
 	var sample_details := UI.scroll_column(center)
-	var sample_scroll := sample_details.get_parent() as ScrollContainer
+	sample_scroll = sample_details.get_parent() as ScrollContainer
 	sample_scroll.size_flags_vertical = Control.SIZE_FILL
 	sample_scroll.custom_minimum_size.y = 146
 	sample_scroll.follow_focus = true
@@ -147,7 +170,17 @@ func _ready() -> void:
 		outlet_buttons[substance.id] = outlet
 	goals_label = UI.label(sample_details, "", 13, UI.MUTED)
 	goals_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var settings := UI.column(workspace, 10)
+	weigh_actions = UI.row(center, 10)
+	weigh_actions.alignment = BoxContainer.ALIGNMENT_CENTER
+	record_button = UI.button(weigh_actions, "Zapísať hmotnosť")
+	UI.primary(record_button)
+	record_button.pressed.connect(_record)
+	unload_button = UI.button(weigh_actions, "Vrátiť obsah")
+	unload_button.pressed.connect(_return_sample)
+	workspace.add_child(notebook)
+	notebook.setup(self, experiment)
+	notebook.changed.connect(_notes_changed)
+	settings = UI.column(workspace, 10)
 	settings.custom_minimum_size.x = 258
 	UI.label(settings, "Prístroj", 16, UI.TEXT, true)
 	instrument_select = OptionButton.new()
@@ -201,7 +234,7 @@ func _ready() -> void:
 		button.substance_id = substance.id
 		button.formula = substance.display_formula
 		button.tooltip_text = "Kliknutie alebo presunutie pridá jednu porciu do prístroja"
-		button.custom_minimum_size.y = 58
+		button.custom_minimum_size.y = 70 if substance.name.length() > 15 else 58
 		button.add_theme_stylebox_override("normal", UI.box(UI.CARD, Color.TRANSPARENT, 18, 8, 0))
 		button.add_theme_stylebox_override("hover", UI.box(Color("#285568"), UI.TEAL, 18, 8))
 		button.pressed.connect(_add.bind(substance.id))
@@ -231,22 +264,43 @@ func setup(state: RefCounted, research_state: RefCounted) -> void:
 	discovery.research = research
 	flask.inventory = state
 	solid_stand.inventory = state
+	balance.inventory = state
+	notebook.inventory = state
 	waste_bin.inventory = state
 	for row in rows.values():
 		row.button.inventory = state
 	station = "combustion"
 	experiment.instrument_id = "burner"
-	selected_instruments = {"combustion": "burner", "liquid": "beaker"}
+	selected_instruments = {"combustion": "burner", "liquid": "beaker", "weighing": "balance"}
 	_reset_experiment()
 	refresh()
 
 func _add(id: String) -> void:
-	if experiment.is_running():
+	if experiment.is_running() or not inventory.outlets.is_empty():
 		return
+	# CO from the stand is gaseous. Keep O₂ already added for the next reaction.
+	if experiment.instrument_id == "solid_stand" and id == "carbon_monoxide" and inventory.stock.get(id, 0) > 0:
+		if not inventory.sample.keys().all(func(key): return key == "oxygen"):
+			process_notice.text = "CO patrí na plynový horák. Najprv vráť tuhú vzorku do zásoby."
+			return
+		experiment.instrument_id = "burner"
+		selected_instruments[station] = "burner"
 	if inventory.add_to_sample(id):
 		_reset_experiment()
 		progress_changed.emit()
 	refresh()
+
+func _remove_portion(id: String) -> void:
+	inventory.return_portion(id)
+	_notes_changed()
+
+func _record() -> void:
+	if inventory.record_mass():
+		_notes_changed()
+
+func _notes_changed() -> void:
+	refresh()
+	progress_changed.emit()
 
 func _discard_stock(id: String) -> void:
 	if not experiment.is_running() and inventory.take_from_stock(id):
@@ -283,6 +337,10 @@ func _select_instrument(id: String) -> void:
 
 func _collect_outlet(id: String) -> void:
 	if inventory.collect_outlet(id):
+		if inventory.outlets.is_empty():
+			# Put unused portions back as well. Never leave an old reaction on the apparatus.
+			_return_sample()
+			return
 		refresh()
 		progress_changed.emit()
 
@@ -303,7 +361,17 @@ func _reaction_completed(products: Dictionary, excess: Dictionary) -> void:
 	result_message = "%s\n%s\nProdukty: %s. Zvyšok: %s." % [
 		recipe.name, recipe.explanation, experiment.quantities(products),
 		"žiadny" if excess.is_empty() else experiment.quantities(excess)]
+	inventory.track_reaction(experiment.result.consumed, products)
 	experiment_completed.emit(id, products)
+	if id in ["peroxide_decomposition", "peroxide_uncatalyzed"]:
+		var other := "peroxide_uncatalyzed" if id == "peroxide_decomposition" else "peroxide_decomposition"
+		if research.completed_experiments.has(other):
+			result_message = "Z 2 H₂O₂ vznikli v oboch pokusoch 2 H₂O a 1 O₂. Katalyzátor skrátil čas rozkladu."
+		else:
+			var next_run := "bez katalyzátora" if id == "peroxide_decomposition" else "s katalyzátorom"
+			result_message = "Vznikli 2 H₂O a 1 O₂. Odober produkty a skús ďalšie 2 H₂O₂ %s." % next_run
+		if not excess.is_empty():
+			result_message += "\nZvyšok: " + experiment.quantities(excess)
 	refresh()
 	progress_changed.emit()
 
@@ -339,16 +407,39 @@ func _update_experiment() -> void:
 	var busy: bool = running or not inventory.outlets.is_empty()
 	var can_heat: bool = experiment.can_heat_water(inventory.sample) and not busy
 	var beaker: bool = experiment.instrument_id == "beaker"
+	var peroxide: bool = beaker and (inventory.sample.has("hydrogen_peroxide") or experiment.result.get("id") in ["peroxide_decomposition", "peroxide_uncatalyzed"])
 	var using_stand: bool = experiment.instrument_id == "solid_stand"
-	flask.visible = not using_stand
+	var weighing := station == "weighing"
+	flask.visible = not using_stand and not weighing
+	balance.visible = weighing
+	settings.visible = not weighing
+	sample_scroll.visible = not weighing
+	weigh_actions.visible = weighing
+	notebook.visible = weighing
+	balance.get_parent().custom_minimum_size.y = 330 if weighing else 174
+	if weighing:
+		balance.refresh()
+		notebook.refresh()
+		unload_button.disabled = inventory.sample.is_empty()
+		record_button.disabled = unload_button.disabled or notebook.full()
+		record_button.tooltip_text = "Uvoľ miesto v zápisníku." if notebook.full() else ""
 	solid_stand.visible = using_stand
 	temperature_label.visible = beaker or using_stand
 	if using_stand:
 		temperature_label.text = "Modelová teplota"
 	else:
 		temperature_label.text = "Teplota · %.0f °C" % experiment.temperature if can_heat else "Teplota · —"
-	stand_heat_bar.visible = using_stand
-	stand_heat_bar.value = experiment.heat_level()
+	if peroxide:
+		temperature_label.text = "Čas pozorovania · 2 H₂O₂"
+	var reaction: Dictionary = experiment.pending if running else experiment.result
+	var timed: bool = beaker and not reaction.is_empty() and experiment.catalog.experiments[reaction.id].has("observation_minutes")
+	temperature_label.tooltip_text = ""
+	if timed:
+		var elapsed: String = experiment.observation_time(reaction.id, experiment.reaction_progress())
+		temperature_label.text = "Časozber · ≈ " + elapsed
+		temperature_label.tooltip_text = experiment.catalog.experiments[reaction.id].time_note
+	stand_heat_bar.visible = using_stand or (timed and running)
+	stand_heat_bar.value = experiment.reaction_progress() if timed else experiment.heat_level()
 	heat_button.visible = beaker
 	cool_button.visible = beaker
 	heat_button.disabled = not can_heat
@@ -358,6 +449,15 @@ func _update_experiment() -> void:
 	heat_button.set_pressed_no_signal(experiment.mode == "heat")
 	cool_button.set_pressed_no_signal(experiment.mode == "cool")
 	var guidance: String = experiment.instrument.instruction
+	if experiment.instrument_id == "burner" and inventory.sample.has("carbon_monoxide"):
+		guidance = "2 CO + O₂ → 2 CO₂\nCO: %d / 2     O₂: %d / 1" % [inventory.sample.carbon_monoxide, inventory.sample.get("oxygen", 0)]
+	elif using_stand and inventory.stock.carbon_monoxide > 0 and inventory.sample.is_empty():
+		guidance = "Vyber CO a prístroj sa prepne na plynový horák.\n2 CO + O₂ → 2 CO₂\n\n" + guidance
+	if peroxide:
+		guidance = "Vlož 2 H₂O₂. Porovnaj čas rozkladu bez katalyzátora a s ním. Na druhý pokus použi ďalšie 2 H₂O₂."
+	elif beaker and inventory.sample.has("magnesium_oxide"):
+		guidance = "Vlož MgO a H₂O, potom zrýchli čas. Sleduj bielu suspenziu."
+	action_buttons.accelerate_time.text = "Bez katalyzátora" if peroxide else experiment.catalog.actions.accelerate_time.name
 	for id in action_buttons:
 		var button: Button = action_buttons[id]
 		var available: bool = id in experiment.instrument.actions and experiment.is_available(experiment.catalog.actions[id])
@@ -384,15 +484,20 @@ func _update_experiment() -> void:
 	if running:
 		if preheating:
 			process_notice.text = "Vzorka sa zahrieva…"
-		elif experiment.pending.id == "iron_rusting":
-			process_notice.text = "Zrýchlený čas · %d %%" % int(experiment.reaction_progress() * 100)
+		elif timed:
+			process_notice.text = "Čas pozorovania ≈ %s\n%s" % [experiment.observation_time(reaction.id), temperature_label.tooltip_text]
+		elif experiment.pending.id == "magnesium_hydroxide_decomposition":
+			process_notice.text = "Vzorka prijíma teplo. Na chladnejšom skle sa tvoria kvapky vody."
+		elif experiment.pending.id == "sulfur_combustion":
+			process_notice.text = "Síra horí modrým plameňom."
 		elif experiment.pending.id == "magnesium_combustion":
 			process_notice.text = "Horčík žiari. Prebieha reakcia."
 		elif experiment.pending.id == "iron_sulfur_reaction":
 			process_notice.text = "Horák zhasol. Žiara sa šíri zmesou."
 		else:
 			process_notice.text = "Prebieha pokus…"
-	flask.last_products = experiment.result.get("products", {})
+	flask.completed_experiments = research.completed_experiments
+	flask.last_products = inventory.outlets
 	flask.queue_redraw()
 	if using_stand:
 		solid_stand.refresh()
@@ -431,7 +536,7 @@ func refresh() -> void:
 		has_stock = has_stock or row.row.visible
 		row.label.text = "×%d" % stock
 		row.status.text = "Atóm" if row.data.get("is_atom", false) or id in research.available_elements else ("Objavené" if research.researched.has(id) else "")
-		row.button.disabled = experiment.is_running() or stock == 0
+		row.button.disabled = experiment.is_running() or not inventory.outlets.is_empty() or stock == 0
 		var count: int = inventory.sample.get(id, 0)
 		var output: int = inventory.outlets.get(id, 0)
 		if count > 0:
@@ -456,6 +561,7 @@ func refresh() -> void:
 	_update_experiment()
 
 func close_dialogs() -> void:
+	notebook.dialog.hide()
 	help_dialog.hide()
 	discovery.hide()
 	discovery.pending.clear()

@@ -21,6 +21,8 @@ var selected_buttons := {}
 
 func _ready() -> void:
 	theme = UI.theme()
+	# Individual entries must not resize the full-screen collection window.
+	wrap_controls = false
 	exclusive = true
 	borderless = true
 	title = "Kolekcia"
@@ -33,7 +35,7 @@ func _ready() -> void:
 	var columns := UI.row(page, 26)
 	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var detail_scroll := ScrollContainer.new()
-	detail_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	detail_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
 	detail_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	detail_scroll.size_flags_stretch_ratio = 1.85
 	columns.add_child(detail_scroll)
@@ -159,8 +161,9 @@ func _entry(item: Dictionary, is_element: bool) -> void:
 	_badge(line, symbol, 42 if rare else 34, rare)
 	var text := UI.column(line, 0)
 	text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	text.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	UI.label(text, item.name, 15, UI.TEXT, true)
+	UI.label(text, item.name, 15, UI.TEXT, true).text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	UI.label(text, "%s · prvok %03d" % [symbol, item.atomic_number] if is_element else symbol, 12, UI.RARE if rare else UI.MUTED)
 	button.pressed.connect(_select_entry.bind(item, is_element))
 

@@ -8,6 +8,8 @@ const REACTION_DURATION := 1.3
 
 var catalog := AlphaCatalog.load_data()
 var formulas := {}
+var balance_atoms := {}
+var atomic_masses := {}
 var instrument_id := "burner"
 var instrument: Dictionary:
 	get: return catalog.instruments[instrument_id]
@@ -22,8 +24,34 @@ var time_remaining := 0.0
 var warmup_remaining := 0.0
 
 func _init() -> void:
+	for element in catalog.elements:
+		atomic_masses[element.symbol] = element.relative_atomic_mass
+	for symbol in catalog.shop_offers:
+		atomic_masses[symbol] = catalog.shop_offers[symbol].relative_atomic_mass
 	for substance in AlphaCatalog.stock_items(catalog):
 		formulas[substance.id] = substance.display_formula
+		balance_atoms[substance.id] = substance.atoms
+
+# One mole per portion. Use integer milligrams so equal compositions compare exactly.
+func weigh(portions: Dictionary) -> Dictionary:
+	var counts := {}
+	for id in portions:
+		for symbol in balance_atoms[id]:
+			counts[symbol] = int(counts.get(symbol, 0)) + int(portions[id])
+	var mg := 0
+	for symbol in counts:
+		mg += roundi(atomic_masses[symbol] * 1000) * int(counts[symbol])
+	return {"mg": mg, "atoms": counts}
+
+func grams(mg: int) -> String:
+	return ("%.3f g" % (mg / 1000.0)).replace(".", ",")
+
+func atom_summary(counts: Dictionary) -> String:
+	var parts := PackedStringArray()
+	for symbol in atomic_masses:
+		if counts.has(symbol):
+			parts.append("%s × %d" % [symbol, counts[symbol]])
+	return "    ".join(parts)
 
 func quantities(portions: Dictionary) -> String:
 	var parts := PackedStringArray()
@@ -67,6 +95,27 @@ func reaction_progress() -> float:
 	var duration := float(catalog.experiments[pending.id].get("duration", REACTION_DURATION))
 	return 1.0 - time_remaining / duration
 
+# These are observation windows for specific examples, independent of animation seconds.
+func observation_time(id: String, fraction := 1.0) -> String:
+	var minutes := int(catalog.experiments[id].get("observation_minutes", 0))
+	if minutes <= 0:
+		return ""
+	var seconds := floori(minutes * 60 * clampf(fraction, 0.0, 1.0))
+	@warning_ignore("integer_division")
+	var days := seconds / 86400
+	@warning_ignore("integer_division")
+	var hours := seconds / 3600 % 24
+	@warning_ignore("integer_division")
+	var mins := seconds / 60 % 60
+	if days > 0:
+		var unit := "deň" if days == 1 else ("dni" if days < 5 else "dní")
+		return "%d %s" % [days, unit] + (" %d h" % hours if hours else "")
+	if hours > 0:
+		return "%d h %02d min" % [hours, mins]
+	if minutes < 60:
+		return "%d min %02d s" % [mins, seconds % 60]
+	return "%d min" % mins
+
 func is_available(tool: Dictionary) -> bool:
 	return not tool.has("requires_element") or tool.requires_element in available_elements \
 		or (tool.get("unlocks_with_shop", false) and shop_unlocked)
@@ -103,7 +152,11 @@ func prepare(action: String, sample: Dictionary) -> Dictionary:
 		return {"issue": catalog.actions[action].get("instruction", "Táto vzorka sa na zvolený postup nehodí.")}
 	if candidates.size() > 1:
 		if action == "heat_sample":
-			return {"issue": "Ku kyslíku pridaj tuhý uhlík (C) alebo horčík (Mg)."}
+			if sample.has("S"):
+				return {"issue": "K síre pridaj kyslík (O₂) alebo železo (Fe)."}
+			return {"issue": "Ku kyslíku pridaj síru (S), horčík (Mg) alebo uhlík (C)."}
+		if action == "accelerate_time":
+			return {"issue": "K vode pridaj železo (Fe) alebo oxid horečnatý (MgO)."}
 		return {"issue": "Pridaj jeden druh plynného paliva."}
 	var candidate: Dictionary = candidates[0]
 	var shortage := {}

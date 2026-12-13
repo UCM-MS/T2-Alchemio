@@ -86,7 +86,27 @@ func run_checks() -> void:
 	lab._select_station("combustion")
 	check(_select(lab, "burner"), "Use the same burner for methane")
 	_run(main, "ignite", {"methane": 1, "oxygen": 2}, {"water": 2, "carbon_dioxide": 1})
+	lab.return_button.pressed.emit()
+	main.inventory.credit({"oxygen": 1})
+	_run(main, "ignite", {"carbon_monoxide": 2, "oxygen": 1}, {"carbon_dioxide": 2})
+	check(lab.equation_label.text == "2 CO + O₂ → 2 CO₂", "Burn the CO from incomplete combustion without creating water")
+	lab.outlet_buttons.carbon_dioxide.pressed.emit()
+	check(lab.flask.last_products.is_empty() and lab.experiment.result.is_empty(), "Clear the burner after collection")
+	check(_select(lab, "solid_stand"), "Return to the stand for another CO batch")
+	main.inventory.credit({"solid_carbon": 2, "oxygen": 3})
+	_run(main, "heat_sample", {"solid_carbon": 2, "oxygen": 1}, {"carbon_monoxide": 2})
+	lab.outlet_buttons.carbon_monoxide.pressed.emit()
+	lab.rows.oxygen.button.pressed.emit()
+	lab.solid_stand.sample_target._drop_data(Vector2.ZERO, {"type": "laboratory_portion", "id": "carbon_monoxide", "inventory": main.inventory})
+	check(lab.experiment.instrument_id == "burner" and main.inventory.sample == {"oxygen": 1, "carbon_monoxide": 1}
+		and lab.action_buttons.ignite.disabled, "CO dropped on the stand switches to gas and keeps the oxygen")
+	_run(main, "ignite", {"carbon_monoxide": 1, "oxygen": 1}, {"carbon_dioxide": 2})
+	var old_oxygen: int = main.inventory.stock.oxygen
+	lab.outlet_buttons.carbon_dioxide.pressed.emit()
+	check(main.inventory.sample.is_empty() and main.inventory.stock.oxygen == old_oxygen + 1,
+		"Collecting the last product returns excess oxygen once")
 	check(main.research.available_elements == ["H", "O", "C"] and unlocks == ["C"], "No nitrogen progression")
+	await check_weighing(main)
 	main.queue_free()
 	await process_frame
 	for failure in failures:
@@ -94,6 +114,74 @@ func run_checks() -> void:
 	if failures.is_empty():
 		print("PROGRESSION PASS: playable models, two stages, station switching, products and carbon gating")
 	quit(0 if failures.is_empty() else 1)
+
+func check_weighing(main) -> void:
+	var lab = main.laboratory
+	var inventory = main.inventory
+	lab._select_station("weighing")
+	inventory.credit({"oxygen": 3, "methane": 1})
+	lab.refresh()
+	var book = lab.notebook
+	check(lab.balance.visible and book.visible and not lab.flask.visible and lab.record_button.disabled, "Empty scale")
+	var drop := {"type": "laboratory_portion", "id": "oxygen", "inventory": inventory}
+	for i in 3:
+		lab.balance._drop_data(Vector2.ZERO, drop)
+	lab._remove_portion("oxygen")
+	lab._add("methane")
+	check(lab.balance.reading.mg == 80039 and not lab.record_button.disabled, "Weigh a mixture with two portions of oxygen")
+	lab.record_button.pressed.emit()
+	lab.record_button.pressed.emit()
+	check(not book.comparison().verified and lab.record_button.disabled, "Repeated measurements are not proof")
+	book.cards[1].erase.pressed.emit()
+	lab._select_station("combustion")
+	lab.notebook_button.pressed.emit()
+	await process_frame
+	check(book.dialog.visible and not book.visible and inventory.sample.is_empty(), "Read notes at another instrument")
+	book.dialog.hide()
+	_run(main, "ignite", {"methane": 1, "oxygen": 2}, {"water": 2, "carbon_dioxide": 1})
+	lab._select_station("weighing")
+	lab._add("water")
+	lab._add("water")
+	lab.record_button.pressed.emit()
+	book.compare.pressed.emit()
+	var partial: Dictionary = book.comparison()
+	check(book.dialog.visible and not partial.verified and partial.delta == -44009 and partial.feedback.contains("CO₂"), "Identify the missing gas")
+	book.retry.pressed.emit()
+	lab._add("carbon_dioxide")
+	lab.record_button.pressed.emit()
+	var complete: Dictionary = book.comparison()
+	check(complete.verified and complete.delta == 0 and complete.before.atoms == complete.after.atoms, "Verify real methane combustion")
+	var stock: Dictionary = inventory.stock.duplicate()
+	book.clear.pressed.emit()
+	check(inventory.stock == stock and inventory.measurements == [{}, {}] and inventory.expected_products.is_empty(), "Clear notes without changing stock")
+	lab.unload_button.pressed.emit()
+	check(lab.balance.reading.mg == 0 and inventory.stock.water == stock.water + 2, "Return everything from the scale once")
+	lab._add("water")
+	lab._record()
+	lab._return_sample()
+	inventory.credit({"H": 2, "O": 1})
+	for id in ["H", "H", "O"]:
+		lab._add(id)
+	lab._record()
+	check(book.comparison().delta == 0 and not book.comparison().verified, "Equal masses and atoms without a reaction are insufficient")
+	book.clear.pressed.emit()
+	lab._return_sample()
+	inventory.credit({"oxygen": 2, "hydrogen": 2})
+	for id in ["hydrogen", "hydrogen", "oxygen", "oxygen"]:
+		lab._add(id)
+	lab._record()
+	lab._select_station("combustion")
+	_run(main, "ignite", {"hydrogen": 2, "oxygen": 2}, {"water": 2})
+	lab._select_station("weighing")
+	for id in ["water", "water"]:
+		lab._add(id)
+	lab._record()
+	check(book.comparison().feedback.contains("O₂") and book.comparison().delta == -31998, "Include unreacted oxygen")
+	book.cards[1].erase.pressed.emit()
+	lab._add("oxygen")
+	lab._record()
+	check(book.comparison().verified, "Count unreacted portions exactly once")
+	lab._select_station("liquid")
 
 func _select(lab: Control, id: String) -> bool:
 	for index in lab.instrument_select.item_count:

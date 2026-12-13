@@ -40,9 +40,9 @@
     }
   ],
   "shop_offers": {
-    "Mg": {"name": "Horčík", "payment": "hydrogen", "price": 2},
-    "S": {"name": "Síra", "payment": "oxygen", "price": 2},
-    "Fe": {"name": "Železo", "payment": "hydrogen_peroxide", "price": 1}
+    "Mg": {"name": "Horčík", "payment": "hydrogen", "price": 2, "relative_atomic_mass": 24.305},
+    "S": {"name": "Síra", "payment": "oxygen", "price": 2, "relative_atomic_mass": 32.06},
+    "Fe": {"name": "Železo", "payment": "hydrogen_peroxide", "price": 1, "relative_atomic_mass": 55.845}
   },
   "substances": [
     {
@@ -502,6 +502,30 @@
       "source": "https://edu.rsc.org/feature/demystifying-scientific-symbolic-language/4015697.article"
     },
     {
+      "id": "magnesium_hydroxide",
+      "name": "Hydroxid horečnatý",
+      "formula": "Mg(OH)2",
+      "display_formula": "Mg(OH)₂",
+      "atoms": ["Mg", "O", "H", "O", "H"],
+      "bonds": [],
+      "assembly": false,
+      "model": "Na jeden ión Mg²⁺ pripadajú dva ióny OH⁻.",
+      "fact": "Hydroxid horečnatý je biela tuhá látka. Vo vode sa rozpúšťa len málo. Pri silnom zahrievaní sa rozkladá na oxid horečnatý a vodnú paru.",
+      "source": "https://www.mdpi.com/1996-1073/10/1/70"
+    },
+    {
+      "id": "sulfur_dioxide",
+      "name": "Oxid siričitý",
+      "formula": "SO2",
+      "display_formula": "SO₂",
+      "atoms": ["S", "O", "O"],
+      "bonds": [],
+      "assembly": false,
+      "model": "V ohnutej molekule sú na atóm síry naviazané dva atómy kyslíka.",
+      "fact": "Pri horení síry vzniká oxid siričitý. Je to bezfarebný jedovatý plyn, ktorý dráždi dýchacie cesty.",
+      "source": "https://chebig.sk/2025/11/28/chemicke-zlucovanie/"
+    },
+    {
       "id": "iron_sulfide",
       "name": "Sulfid železnatý",
       "formula": "FeS",
@@ -518,10 +542,10 @@
       "name": "Hrdza",
       "formula": "Fe2O3·nH2O",
       "display_formula": "Hrdza",
-      "atoms": ["Fe", "O", "H"],
+      "atoms": ["Fe", "O", "O", "H"],
       "bonds": [],
       "assembly": false,
-      "model": "Zmes produktov korózie. Jednoduchý zápis hydratovaného oxidu je Fe₂O₃·nH₂O.",
+      "model": "Hrdza má premenlivé zloženie. Na váhach ju zastupuje FeOOH, teda jeden Fe, dva O a jeden H.",
       "fact": "Keď je železo v kontakte s vodou a kyslíkom, postupne sa na ňom tvorí hrdza.",
       "source": "https://edu.rsc.org/experiments/how-much-oxygen-is-used-when-iron-wool-rusts/453.article"
     }
@@ -565,6 +589,12 @@
     }
   },
   "instruments": {
+    "balance": {
+      "name": "Laboratórne váhy",
+      "station": "weighing",
+      "actions": [],
+      "instruction": "Odváž látky, zapíš meranie a po pokuse odváž všetky produkty."
+    },
     "beaker": {
       "name": "Kadička",
       "station": "liquid",
@@ -573,7 +603,7 @@
         "catalyst",
         "gas"
       ],
-      "instruction": "Vlož vzorku a vyber postup. Na hrdzavenie vlož železo a vodu, potom zrýchli čas."
+      "instruction": "Zrýchli čas pre Fe s vodou alebo MgO s vodou. Pri H₂O₂ porovnaj rozklad s katalyzátorom a bez neho."
     },
     "electrodes": {
       "name": "Elektrolyzér",
@@ -589,7 +619,7 @@
       "actions": [
         "ignite"
       ],
-      "instruction": "Pridaj plynné palivo a kyslík. V jednom pokuse použi jeden druh paliva."
+      "instruction": "Pridaj kyslík a jedno plynné palivo (H₂, CH₄ alebo CO)."
     },
     "solid_stand": {
       "name": "Stojan s horákom",
@@ -599,13 +629,13 @@
       "actions": [
         "heat_sample"
       ],
-      "instruction": "Polož tuhú vzorku na stojan. Pri horčíku a uhlíku pridaj kyslík do zóny Atmosféra."
+      "instruction": "K Mg, C alebo S pridaj O₂ do zóny Atmosféra. Zmes Fe a S alebo samotný Mg(OH)₂ zahrievaj bez pridania O₂."
     }
   },
   "actions": {
     "accelerate_time": {
       "name": "Zrýchliť čas",
-      "instruction": "Vlož do kadičky železo (Fe) a vodu (H₂O). Kyslík prichádza zo vzduchu."
+      "instruction": "Použi Fe s vodou, MgO s vodou alebo dve porcie H₂O₂."
     },
     "catalyst": {
       "name": "Pridať katalyzátor"
@@ -670,7 +700,64 @@
         "oxygen": 1
       },
       "action": "catalyst",
+      "duration": 1.3,
+      "observation_minutes": 5,
+      "time_note": "S katalyzátorom sledujeme bubliny niekoľko minút. Záleží na jeho druhu a množstve.",
+      "time_source": "https://edu.rsc.org/download?ac=508331",
       "explanation": "Katalyzátor urýchlil rozklad. Vznikli kyslík a voda."
+    },
+    "peroxide_uncatalyzed": {
+      "name": "Rozklad bez katalyzátora",
+      "apparatus": "beaker",
+      "reactants": {"hydrogen_peroxide": 2},
+      "products": {"water": 2, "oxygen": 1},
+      "action": "accelerate_time",
+      "duration": 6.5,
+      "observation_minutes": 48000,
+      "time_note": "V sterilnej vode v tomto modeli ubudne polovica H₂O₂ za 80 h. Na konci zostane asi 0,1 %.",
+      "time_source": "https://archive.epa.gov/pesticides/chemicalsearch/chemical/foia/web/pdf/063201/000595-063201-2007-07-12a.pdf#page=3",
+      "explanation": "Peroxid vodíka sa pomaly rozkladá aj bez katalyzátora."
+    },
+    "magnesium_hydration": {
+      "name": "Vznik hydroxidu horečnatého",
+      "apparatus": "beaker",
+      "reactants": {"magnesium_oxide": 1, "water": 1},
+      "products": {"magnesium_hydroxide": 1},
+      "action": "accelerate_time",
+      "duration": 3.2,
+      "observation_minutes": 1440,
+      "time_note": "Reaktívny práškový MgO vo vode pri izbovej teplote. Iné vzorky reagujú pomalšie.",
+      "time_source": "https://www.mdpi.com/2079-4991/8/10/795",
+      "explanation": "Oxid horečnatý sa spojil s vodou. Biely hydroxid horečnatý sa vo vode rozpúšťa len málo."
+    },
+    "magnesium_hydroxide_decomposition": {
+      "name": "Rozklad hydroxidu horečnatého",
+      "apparatus": "solid_stand",
+      "reactants": {"magnesium_hydroxide": 1},
+      "products": {"magnesium_oxide": 1, "water": 1},
+      "action": "heat_sample",
+      "warmup": 1.8,
+      "duration": 2.4,
+      "explanation": "Rozklad spotreboval teplo. Zostal biely MgO a vodná para sa po ochladení zmenila na kvapky."
+    },
+    "sulfur_combustion": {
+      "name": "Horenie síry",
+      "apparatus": "solid_stand",
+      "reactants": {"S": 1, "oxygen": 1},
+      "products": {"sulfur_dioxide": 1},
+      "action": "heat_sample",
+      "warmup": 1.4,
+      "duration": 2.2,
+      "explanation": "Síra horela modrým plameňom. Vznikol bezfarebný jedovatý plyn SO₂."
+    },
+    "carbon_monoxide_combustion": {
+      "name": "Horenie oxidu uhoľnatého",
+      "apparatus": "burner",
+      "requires_element": "C",
+      "reactants": {"carbon_monoxide": 2, "oxygen": 1},
+      "products": {"carbon_dioxide": 2},
+      "action": "ignite",
+      "explanation": "Jedovatý CO sa spojil s kyslíkom. Vznikol iba CO₂. V reaktantoch nebol vodík, preto nevznikla voda."
     },
     "iron_rusting": {
       "name": "Hrdzavenie železa",
@@ -684,6 +771,9 @@
       },
       "action": "accelerate_time",
       "duration": 4.0,
+      "observation_minutes": 5760,
+      "time_note": "Na mokrom železe na vzduchu pozorujeme vrstvu hrdze po niekoľkých dňoch. Rýchlosť závisí od vlhkosti a teploty.",
+      "time_source": "https://edu.rsc.org/experiments/what-causes-iron-to-rust/434.article",
       "equation": "Železo + voda + kyslík zo vzduchu → hrdza",
       "explanation": "Na mokrej tyčinke sa časom vytvorila vrstva hrdze."
     },

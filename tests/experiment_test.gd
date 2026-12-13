@@ -54,9 +54,18 @@ func run_checks() -> void:
 			check(lab.is_preheating() and lab.reaction_progress() == 0.0, "Warm the solid before the reaction: " + id)
 		lab.step(warmup + float(recipe.get("duration", Experiment.REACTION_DURATION)), sample, outlet)
 		check(sample.is_empty() and outlet == expected and lab.result.id == id, "Select the right reaction and commit: " + id)
+		if id != "iron_rusting":
+			check(lab.weigh(input) == lab.weigh(outlet), "Same mass and atoms: " + id)
 		lab.step(2, sample, outlet)
 		check(outlet == expected, "Idle step does not duplicate products: " + id)
 
+	lab.instrument_id = "balance"
+	check(lab.weigh({}).mg == 0, "Empty scale is tared")
+	for id in lab.formulas:
+		check(lab.weigh({id: 1}).mg > 0, "Stock item has a mass: " + id)
+	check(lab.weigh({"water": 2}).mg == 36030, "Two portions of water")
+	check(lab.weigh({"Mg": 1, "S": 1, "Fe": 1}).mg == 112210, "Weigh loose shop elements together")
+	check(not lab.start("ignite", {"hydrogen": 2, "oxygen": 1}, {}), "The scale cannot ignite a sample")
 	lab.instrument_id = "burner"
 	var excess := {"hydrogen": 3, "oxygen": 1}
 	var product := {}
