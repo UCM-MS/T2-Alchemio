@@ -112,6 +112,7 @@ func run_checks() -> void:
 	check(main.research.available_elements == ["H", "O", "C"] and unlocks == ["C"], "No nitrogen progression")
 	await check_weighing(main)
 	check_instruments(main.laboratory)
+	await check_stand(main.laboratory)
 	check_burner(main.laboratory)
 	main.queue_free()
 	await process_frame
@@ -154,10 +155,10 @@ func check_burner(lab) -> void:
 	check(panel.model.excess == {"oxygen": 1}, "Highlight extra oxygen")
 	lab._run_action("ignite")
 	check(fuel.plus.disabled and oxygen.minus.disabled and not fuel.remove.visible, "Lock connected bottles during ignition")
-	lab._unload_gas("oxygen", true)
+	lab._unload_port("oxygen", true)
 	lab.experiment.step(2, inventory.sample, inventory.outlets)
 	check(panel.model.before == panel.model.after and panel.model.before.mg == 120016, "Count unreacted oxygen on both sides")
-	check(not lab.burner_summary.text.contains("Časť"), "All products are present after ignition")
+	check(not lab.balance_summary.text.contains("Časť"), "All products are present after ignition")
 	lab.verify_button.pressed.emit()
 	check(inventory.sample == {"carbon_dioxide": 2, "oxygen": 1} and lab.balance.reading.mg == 120016, "Move products and excess to the scale")
 	lab._return_sample()
@@ -176,9 +177,89 @@ func check_burner(lab) -> void:
 	check(panel.model.before == panel.model.after and panel.model.before.mg == 80039, "Full methane balance")
 	lab._collect_outlet("water")
 	var water: int = inventory.stock.water
-	check(lab.burner_summary.text.contains("Časť") and panel.model.after.mg == 80039, "Preserve the full result after partial collection")
+	check(lab.balance_summary.text.contains("Časť") and panel.model.after.mg == 80039, "Preserve the full result after partial collection")
 	lab.verify_button.pressed.emit()
 	check(inventory.sample == {"carbon_dioxide": 1} and inventory.stock.water == water, "Do not duplicate a collected product on the scale")
+	lab._return_sample()
+
+func check_stand(lab) -> void:
+	var stock = lab.inventory
+	var stand = lab.solid_stand
+	var panel = lab.atom_panel
+	lab._select_station("combustion")
+	_select(lab, "solid_stand")
+	stock.credit({"Fe": 2, "S": 3, "oxygen": 5, "Mg": 3, "solid_carbon": 5})
+	lab.refresh()
+	var initial: Dictionary = stock.stock.duplicate()
+	var sulfur := {"type": "laboratory_portion", "id": "S", "inventory": stock}
+	var dish = stand.sample_target
+	dish._drop_data(Vector2.ZERO, sulfur)
+	check(dish.solids == {"S": 1} and panel.model.products.is_empty(), "Sulfur alone leaves both reaction choices open")
+	dish._drop_data(Vector2.ZERO, sulfur)
+	check(dish.solids == {"S": 2} and dish.rows.S.count.text == "2", "Repeated drops share a row")
+	dish.rows.S.minus.pressed.emit()
+	var popup: PopupMenu = dish.picker.get_popup()
+	for i in popup.item_count:
+		if popup.get_item_metadata(i) == "Fe":
+			popup.index_pressed.emit(i)
+			break
+	check(panel.model.id == "iron_sulfur_reaction" and dish.solids == {"S": 1, "Fe": 1}, "Add iron via the dish menu")
+	lab._add("Mg")
+	check(dish.solids.size() == 3 and stand.heat_button.disabled and panel.model.products.is_empty(), "Keep a third solid without starting a partial reaction")
+	for id in dish.accepted_substances:
+		if not stock.sample.has(id):
+			lab._add(id)
+	check(dish.solids.size() == dish.accepted_substances.size() and stand.heat_button.disabled, "All solids fit together")
+	await process_frame
+	await process_frame
+	var last: Control = dish.rows[dish.solids.keys().back()].row
+	check(dish.scroll.scroll_vertical > 0 and dish.scroll.get_global_rect().encloses(last.get_global_rect()), "Newly added solid stays in view")
+	for id in dish.accepted_substances:
+		if id not in ["S", "Fe"]:
+			dish.rows[id].remove.pressed.emit()
+	check(panel.model.id == "iron_sulfur_reaction" and not stand.heat_button.disabled and not stand.oxygen_target.visible, "Removing extra solids restores the iron and sulfur experiment")
+	dish.rows.Fe.plus.pressed.emit()
+	check(panel.model.excess == {"Fe": 1}, "Changing a solid count updates the excess")
+	dish.rows.Fe.minus.pressed.emit()
+	dish.rows.Fe.remove.pressed.emit()
+	check(dish.solids == {"S": 1} and stand.oxygen_target.visible, "Removing iron leaves sulfur and restores the oxygen inlet")
+	lab._add("oxygen")
+	check(panel.model.id == "sulfur_combustion", "The remaining sulfur can burn instead")
+	dish.rows.S.remove.pressed.emit()
+	lab._add("Fe")
+	check(stand.oxygen_target.visible and stand.oxygen_port.plus.disabled, "Oxygen placed first remains removable")
+	stand.oxygen_port.remove.pressed.emit()
+	lab._return_sample()
+	check(stock.stock == initial, "All independent removals preserve stock")
+	lab._add("Mg")
+	lab._add("oxygen")
+	check(panel.model.missing == {"Mg": 1} and stand.heat_button.disabled, "One magnesium portion is missing")
+	lab._return_sample()
+	lab._add("solid_carbon")
+	var oxygen_before: int = stock.stock.oxygen
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	stand.oxygen_target.gui_input.emit(click)
+	check(stock.stock.oxygen == oxygen_before - 1 and stock.sample.oxygen == 1, "Empty bottle loads one portion from stock")
+	stand.oxygen_target.gui_input.emit(click)
+	check(stock.sample.oxygen == 1, "A loaded bottle only changes through its controls")
+	check(panel.model.products == {"carbon_dioxide": 1}, "Equal C and O2 yield CO2")
+	dish.rows.solid_carbon.plus.pressed.emit()
+	check(panel.model.products == {"carbon_monoxide": 2}, "Extra C changes the preview to CO")
+	dish.rows.solid_carbon.plus.pressed.emit()
+	check(panel.model.excess == {"solid_carbon": 1}, "Preview predicts unreacted carbon")
+	stand.oxygen_port.plus.pressed.emit()
+	check(panel.model.products == {"carbon_monoxide": 2, "carbon_dioxide": 1} and panel.model.before == panel.model.after, "Mixed carbon preview is balanced")
+	check(not panel._compact(panel.model.required, 300), "Draw all atoms for the mixed batch")
+	stand.heat_button.pressed.emit()
+	check(dish.rows.solid_carbon.plus.disabled and stand.oxygen_port.minus.disabled, "Lock both sides while heating")
+	lab.experiment.step(8, stock.sample, stock.outlets)
+	check(lab.equation_label.text == "3 C + 2 O₂ → 2 CO + CO₂" and panel.model.before == panel.model.after, "Show exact mixed batch after heating")
+	lab._collect_outlet("carbon_monoxide")
+	var co: int = stock.stock.carbon_monoxide
+	lab.verify_button.pressed.emit()
+	check(stock.sample == {"carbon_dioxide": 1} and stock.stock.carbon_monoxide == co, "Weigh only uncollected gas from the stand")
 	lab._return_sample()
 
 func check_instruments(lab) -> void:
@@ -227,6 +308,12 @@ func check_instruments(lab) -> void:
 						else:
 							check(not lab.rows[id].button.disabled, "Enabled ingredient: " + key)
 							lab.rows[id].button.pressed.emit()
+				var preview: Dictionary = lab.atom_panel.model
+				check(lab.atom_panel.visible and preview.before == model.weigh(inventory.sample), "Panel shows the actual sample for " + key)
+				if key == "iron_rusting":
+					check(not preview.closed and preview.after.is_empty(), "Open system has no closed-system comparison")
+				else:
+					check(preview.closed and preview.before == preview.after, "Conserve atoms in the preview for " + key)
 				if key == "boiling":
 					lab._set_tool("heat")
 					model.step(20, inventory.sample, inventory.outlets)
@@ -237,13 +324,19 @@ func check_instruments(lab) -> void:
 					run.pressed.emit()
 					model.step(60, inventory.sample, inventory.outlets)
 					check(model.result.get("id") == key, "Completed with both input methods: " + key)
+					check(lab.atom_panel.model.id == key and lab.atom_panel.model.before == preview.before, "Preserve the full batch for " + key)
+					if key != "iron_rusting":
+						check(lab.atom_panel.model.after == model.weigh(inventory.outlets), "Match measured products for " + key)
 				lab._return_sample()
 
 func _drop_target(lab, id: String) -> Control:
 	match lab.experiment.instrument_id:
 		"burner": return lab.burner.oxygen if id == "oxygen" else lab.burner.fuel
 		"balance": return lab.balance
-		"solid_stand": return lab.solid_stand.oxygen_target if id == "oxygen" else lab.solid_stand.sample_target
+		"solid_stand":
+			if id == "oxygen":
+				return lab.solid_stand.oxygen_target
+			return lab.solid_stand.sample_target
 		_: return lab.flask
 
 func check_weighing(main) -> void:

@@ -9,10 +9,10 @@ const WasteBin = preload("res://scripts/laboratory_bin.gd")
 const ReagentCard = preload("res://scripts/reagent_card.gd")
 const StockSection = preload("res://scripts/stock_section.gd")
 const Apparatus = preload("res://scripts/laboratory_apparatus.gd")
-const SolidStand = preload("res://scripts/magnesium_apparatus.gd")
+const SolidStand = preload("res://scripts/solid_stand.gd")
 const MassBalance = preload("res://scripts/mass_balance.gd")
 const GasBurner = preload("res://scripts/gas_burner.gd")
-const BurnerBalance = preload("res://scripts/burner_balance.gd")
+const AtomBalance = preload("res://scripts/atom_balance.gd")
 const DiscoveryPanel = preload("res://scripts/discovery_panel.gd")
 const HelpDialog = preload("res://scripts/help_dialog.gd")
 const Experiment = preload("res://scripts/lab_experiment.gd")
@@ -25,8 +25,8 @@ var flask: Control
 var solid_stand: SolidStand
 var balance: MassBalance
 var burner := GasBurner.new()
-var atom_panel := BurnerBalance.new()
-var burner_summary: Label
+var atom_panel := AtomBalance.new()
+var balance_summary: Label
 var verify_button: Button
 var sample_actions: HBoxContainer
 var notebook := preload("res://scripts/measurement_notebook.gd").new()
@@ -150,14 +150,16 @@ func _ready() -> void:
 	flask.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	burner.experiment = experiment
 	burner.portion_added.connect(_add)
-	burner.portion_removed.connect(_unload_gas)
+	burner.portion_removed.connect(_unload_port)
 	instrument_view.add_child(burner)
 	burner.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	atom_panel.experiment = experiment
 	center.add_child(atom_panel)
 	solid_stand = SolidStand.new()
 	solid_stand.experiment = experiment
-	solid_stand.portion_dropped.connect(_add)
+	solid_stand.can_load = _can_load
+	solid_stand.portion_added.connect(_add)
+	solid_stand.portion_removed.connect(_unload_port)
 	instrument_view.add_child(solid_stand)
 	solid_stand.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	solid_stand.hide()
@@ -168,7 +170,7 @@ func _ready() -> void:
 	instrument_view.add_child(balance)
 	balance.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	balance.hide()
-	for target in [flask, solid_stand.sample_target, solid_stand.oxygen_target, balance, burner.fuel, burner.oxygen]:
+	for target in [flask, balance, burner.fuel, burner.oxygen]:
 		target.can_load = _can_load
 	# Reserve space for results so a new outlet cannot resize the apparatus.
 	var sample_details := UI.scroll_column(center)
@@ -227,11 +229,11 @@ func _ready() -> void:
 	details.add_child(stand_heat_bar)
 	process_notice = UI.label(details, "", 15)
 	process_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	burner_summary = UI.label(details, "", 15, UI.MINT)
-	burner_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	balance_summary = UI.label(details, "", 15, UI.MINT)
+	balance_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	verify_button = UI.button(settings, "Overiť na váhach")
 	verify_button.tooltip_text = "Presunúť neodobraté produkty a zvyšné reaktanty na váhy."
-	verify_button.pressed.connect(_verify_burner)
+	verify_button.pressed.connect(_verify_sample)
 	var tool_buttons := UI.column(settings, 4)
 	heat_button = Button.new()
 	heat_button.text = "Nahriať"
@@ -244,10 +246,8 @@ func _ready() -> void:
 	cool_button.pressed.connect(func(): _set_tool("cool" if cool_button.button_pressed else "off"))
 	tool_buttons.add_child(cool_button)
 	for id in experiment.catalog.actions:
-		var button := Button.new()
-		button.text = experiment.catalog.actions[id].name
+		var button := solid_stand.heat_button if id == "heat_sample" else UI.button(tool_buttons, experiment.catalog.actions[id].name)
 		button.pressed.connect(_run_action.bind(id))
-		tool_buttons.add_child(button)
 		UI.primary(button)
 		action_buttons[id] = button
 	garage_button = UI.button(page, "Do garáže  →")
@@ -333,8 +333,8 @@ func _remove_portion(id: String) -> void:
 	inventory.return_portion(id)
 	_notes_changed()
 
-func _unload_gas(id: String, all: bool) -> void:
-	if experiment.instrument_id != "burner" or not _can_load(id) or not inventory.sample.has(id):
+func _unload_port(id: String, all: bool) -> void:
+	if experiment.instrument_id not in ["burner", "solid_stand"] or experiment.is_running() or not inventory.outlets.is_empty() or not inventory.sample.has(id):
 		return
 	if all:
 		inventory.return_all_of(id)
@@ -343,8 +343,8 @@ func _unload_gas(id: String, all: bool) -> void:
 	_reset_experiment()
 	_notes_changed()
 
-func _verify_burner() -> void:
-	if experiment.instrument_id != "burner" or experiment.result.is_empty() or inventory.outlets.is_empty():
+func _verify_sample() -> void:
+	if experiment.instrument_id not in ["burner", "solid_stand"] or experiment.result.is_empty() or inventory.outlets.is_empty():
 		return
 	# Move the remaining contents directly, without retrieving already collected products.
 	inventory.sample.merge(inventory.outlets)
@@ -458,7 +458,7 @@ func _process(delta: float) -> void:
 	elif experiment.instrument_id == "beaker" or flask.last_products.has("water"):
 		flask.queue_redraw()
 	elif solid_stand.visible:
-		solid_stand.queue_redraw()
+		solid_stand.animate()
 
 func _update_experiment(sample_changed := false) -> void:
 	var running: bool = experiment.is_running()
@@ -473,35 +473,40 @@ func _update_experiment(sample_changed := false) -> void:
 	var burning: bool = experiment.instrument_id == "burner"
 	flask.visible = not using_stand and not weighing and not burning
 	burner.visible = burning
-	atom_panel.visible = burning
-	sample_scroll.custom_minimum_size.y = 84 if burning else 146
-	sample_label.visible = not burning
-	sample_actions.visible = not burning or inventory.outlets.is_empty()
+	atom_panel.visible = not weighing
+	sample_scroll.custom_minimum_size.y = 84 if burning or using_stand else 110
+	sample_label.visible = not burning and not using_stand
+	sample_actions.visible = inventory.outlets.is_empty() or (not burning and not using_stand)
 	output_row.visible = not inventory.outlets.is_empty()
-	burner_summary.visible = burning and not experiment.result.is_empty()
-	verify_button.visible = burner_summary.visible
-	if burning:
-		if running and not sample_changed:
-			burner.queue_redraw()
-			atom_panel.canvas.queue_redraw()
-		else:
-			var data: Dictionary = experiment.burner_balance(inventory.sample)
-			burner.refresh(data)
+	balance_summary.visible = (burning or using_stand) and not experiment.result.is_empty()
+	verify_button.visible = balance_summary.visible
+	if not weighing:
+		if sample_changed or atom_panel.model.is_empty():
+			var data: Dictionary = experiment.atom_balance(inventory.sample)
+			if burning:
+				burner.refresh(data)
+			if using_stand:
+				solid_stand.refresh(data)
 			atom_panel.refresh(data)
-			if burner_summary.visible:
-				var summary := PackedStringArray(["Výpočet   ·   pred → po"])
+			if balance_summary.visible:
+				var summary := PackedStringArray(["Atómy   ·   pred → po"])
 				for symbol in data.before.atoms:
 					summary.append("%s    %d → %d" % [symbol, data.before.atoms[symbol], data.after.atoms[symbol]])
-				summary.append("%s → %s" % [experiment.grams(data.before.mg), experiment.grams(data.after.mg)])
 				if inventory.outlets.size() < experiment.result.products.size():
 					summary.append("Časť produktov už máš v zásobe. Odvážiš iba zvyšný obsah.")
-				burner_summary.text = "\n".join(summary)
+				balance_summary.text = "\n".join(summary)
+		elif atom_panel.was_heating != preheating or atom_panel.was_boiling != experiment.boiling:
+			atom_panel.refresh(atom_panel.model)
+		elif running or experiment.boiling:
+			atom_panel.canvas.queue_redraw()
+			if burning:
+				burner.queue_redraw()
 	balance.visible = weighing
 	settings.visible = not weighing
 	sample_scroll.visible = not weighing
 	weigh_actions.visible = weighing
 	notebook.visible = weighing
-	balance.get_parent().custom_minimum_size.y = 330 if weighing else (218 if burning else 174)
+	balance.get_parent().custom_minimum_size.y = 330 if weighing else (218 if burning or using_stand else 174)
 	if weighing:
 		balance.refresh()
 		notebook.refresh()
@@ -540,6 +545,17 @@ func _update_experiment(sample_changed := false) -> void:
 			guidance = "Jedno zapálenie spustí jeden pokus. Prebytočné porcie zostanú vo fľašiach."
 			if not burner.model.missing.is_empty():
 				guidance = "Prerušované krúžky v náhľade označujú chýbajúce atómy."
+	var unsupported_mix: bool = using_stand and solid_stand.sample_target.solids.size() > 1 and atom_panel.model.id.is_empty()
+	if using_stand:
+		guidance = "Tuhé látky pridaj do misky kliknutím alebo potiahnutím. Tlačidlami + a − uprav porcie, pomocou × vráť látku. Kyslík pripoj vpravo."
+		if not solid_stand.has_oxygen_inlet() and inventory.sample.has("oxygen"):
+			guidance = "Táto vzorka sa zahrieva bez prívodu kyslíka. Odpoj O₂ tlačidlom ×."
+		elif unsupported_mix:
+			guidance = "Pre túto zmes nie je dostupný pokus. Tlačidlom × vrátiš látku do zásoby."
+		elif inventory.sample.has("solid_carbon"):
+			guidance = "Meň množstvo O₂ a sleduj, kedy vzniká CO, CO₂ alebo obidva plyny."
+		elif not solid_stand.has_oxygen_inlet():
+			guidance = "Táto vzorka sa zahrieva bez prívodu kyslíka."
 	if peroxide:
 		guidance = "Vlož 2 H₂O₂. Porovnaj čas rozkladu bez katalyzátora a s ním. Na druhý pokus použi ďalšie 2 H₂O₂."
 	elif beaker and inventory.sample.has("magnesium_oxide"):
@@ -560,7 +576,7 @@ func _update_experiment(sample_changed := false) -> void:
 		if id == "heat_sample":
 			button.text = "Vypnúť horák" if preheating else experiment.catalog.actions[id].name
 			button.disabled = button.disabled and not preheating
-		if not inventory.sample.is_empty() and experiment.instrument.actions.size() == 1 and not issue.is_empty() and not burning:
+		if not inventory.sample.is_empty() and experiment.instrument.actions.size() == 1 and not issue.is_empty() and not burning and not unsupported_mix:
 			guidance += "\n" + issue
 	var equation: String = experiment.result_equation()
 	if experiment.boiling or (can_heat and not result_message.is_empty() and equation.is_empty()):
@@ -587,7 +603,7 @@ func _update_experiment(sample_changed := false) -> void:
 	flask.last_products = inventory.outlets
 	flask.queue_redraw()
 	if using_stand:
-		solid_stand.refresh()
+		solid_stand.animate()
 
 func _refresh_choices() -> void:
 	experiment.available_elements = research.available_elements
