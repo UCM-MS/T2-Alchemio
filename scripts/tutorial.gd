@@ -123,7 +123,7 @@ func collection_changed(count: int) -> void:
 		return
 	if step == Step.COLLECT_FIRST and count == 1:
 		step = Step.FIRE_ATOM
-		_show_prompt("Prvý výstrel", "Puška používa atómy z vrecka. Vpravo vidíš vybrané strelivo. Pri bežnom zbere prepínaš druhy kolieskom myši. Namier na voľné miesto a klikni ľavým tlačidlom.", func():
+		_show_prompt("Prvý výstrel", "Vysávač vystreľuje atómy z vrecka. Vpravo vidíš vybrané strelivo. Pri bežnom zbere prepínaš druhy kolieskom myši. Namier na voľné miesto a klikni ľavým tlačidlom.", func():
 			arena.tutorial_shooting_enabled = true
 			_show_objective("Namier na voľné miesto a vystreľ O ľavým tlačidlom.")
 		)

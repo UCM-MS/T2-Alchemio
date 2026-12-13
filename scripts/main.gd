@@ -2,6 +2,7 @@ extends Control
 const UI = preload("res://scripts/workspace_ui.gd")
 const MapScene = preload("res://scenes/collection_map.tscn")
 const CollectionMap = preload("res://scripts/collection_map.gd")
+const BossHUD = preload("res://scripts/boss_hud.gd")
 const Inventory = preload("res://scripts/inventory.gd")
 const Research = preload("res://scripts/research.gd")
 const LabScene = preload("res://scenes/laboratory.tscn")
@@ -35,6 +36,7 @@ const AmmoSelector = preload("res://scripts/ammo_selector.gd")
 var ammo_selector: AmmoSelector
 var finish_button: Button
 var map_page: Control
+var field_hud := Control.new()
 var preview_page: VBoxContainer
 var last_assembly_result: Dictionary = {}
 var screen: Control
@@ -65,6 +67,10 @@ var health_hearts: Array[Label] = []
 var collection_over: ColorRect
 var boss_victory: ColorRect
 var boss_test_button: Button
+var boss_hud := BossHUD.new()
+var boss_card: CenterContainer
+var boss_skip: Button
+var shutdown_caption: PanelContainer
 
 func _ready() -> void:
 	TranslationServer.set_locale("sk")
@@ -99,16 +105,19 @@ func _ready() -> void:
 	map_page.mouse_filter = Control.MOUSE_FILTER_STOP
 	map_page.gui_input.connect(func(event: InputEvent): collection_map.handle_map_input(event))
 	screen.add_child(map_page)
-	var map_actions := UI.game_actions(map_page)
+	field_hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	map_page.add_child(field_hud)
+	field_hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var map_actions := UI.game_actions(field_hud)
 	map_actions.row.position = Vector2(16, 16)
 	for button in [map_actions.menu, map_actions.help, map_actions.collection]:
 		button.focus_mode = Control.FOCUS_NONE
 	map_actions.menu.pressed.connect(_open_menu)
 	map_actions.collection.pressed.connect(_open_collection)
-	water_mission_label = UI.label(map_page, "", 13, UI.MINT)
+	water_mission_label = UI.label(field_hud, "", 13, UI.MINT)
 	water_mission_label.position = Vector2(16, 67)
 	_build_water_quest_hud()
-	var map_status := UI.column(map_page, 4)
+	var map_status := UI.column(field_hud, 4)
 	map_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	map_status.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	map_status.offset_left = -316
@@ -124,13 +133,13 @@ func _ready() -> void:
 	cargo_label = add_label(map_status, "", 15, UI.TEXT)
 	cargo_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	ammo_selector = AmmoSelector.new()
-	map_page.add_child(ammo_selector)
+	field_hud.add_child(ammo_selector)
 	ammo_selector.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
 	ammo_selector.offset_left = -102
 	ammo_selector.offset_right = -12
 	ammo_selector.offset_top = -105
 	ammo_selector.offset_bottom = 105
-	var ability_hud := UI.column(map_page, 3)
+	var ability_hud := UI.column(field_hud, 3)
 	ability_hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ability_hud.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	ability_hud.offset_left = -102
@@ -146,7 +155,7 @@ func _ready() -> void:
 	finish_button = Button.new()
 	finish_button.text = "K skladaniu  →"
 	finish_button.focus_mode = Control.FOCUS_NONE
-	map_page.add_child(finish_button)
+	field_hud.add_child(finish_button)
 	finish_button.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	finish_button.offset_left = -226
 	finish_button.offset_right = -28
@@ -259,6 +268,9 @@ func _process(delta: float) -> void:
 	if not map_page.visible:
 		return
 	_refresh_boss_test_button()
+	boss_hud.track(collection_map)
+	if boss_victory.visible:
+		_update_boss_victory()
 	_update_water_marker()
 	_update_water_mission_label()
 	if water_toast_left > 0.0:
@@ -374,6 +386,7 @@ func _buy_shop_element(id: String) -> void:
 
 func _robot_module_changed() -> void:
 	collection_map.robot_module = inventory.robot_module
+	collection_map.water_rifle_unlocked = inventory.water_rifle_unlocked
 	collection_map.robot_weapon = inventory.robot_weapon
 	laboratory.refresh()
 	if not tutorial.is_blocking():
@@ -495,9 +508,10 @@ func _show_map_help() -> void:
 		return
 	hazard += " Zásah robota stojí jedno srdce. Zelený kríž obnoví srdce a modré vrecko opraví trhliny. Gama častice postupne pribúdajú. Zrýchľujú iba počas súboja s bossom."
 	var gear := "V Menu → Robot potiahni odomknutú schopnosť do slotu. Použi ju medzerníkom. Kruh okolo ikony ukazuje čas do ďalšieho použitia."
-	var water := "Po objavení H₂O sa pri značke ? priblíž k robotovi. Vystreľ dva H a jeden O do vnútorného kruhu vodnej stanice. Keď sa poskladajú, vojdi do stanice a ľavým klikom pošli hotovú vodu k robotovi. Ak ju rozbije gama častica, môžeš poslať ďalšiu. Po doručení v garáži potiahni kartu Vodná puška do slotu zbrane. Každý výstrel spotrebuje 2 H a 1 O z vrecka."
+	var water := "Po objavení H₂O sa pri značke ? priblíž k robotovi. Vystreľ dva H a jeden O do vnútorného kruhu vodnej stanice. Keď sa poskladajú, vojdi do stanice a ľavým klikom pošli hotovú vodu k robotovi. Ak ju rozbije gama častica, môžeš poslať ďalšiu. Po doručení v garáži potiahni kartu Vodná puška do slotu zbrane. V teréne ju klávesom R vysunieš alebo schováš. Každý výstrel vody spotrebuje 2 H a 1 O z vrecka."
 	var goal := "Naraz unesieš %d atómov. Keď máš potrebné atómy, klikni na K skladaniu." % collection_map.capacity
-	map_help.open("Zber atómov", "\n\n".join([movement, shooting, hazard, gear, water, goal]))
+	var boss_tip := "Keď máš v zásobe Mg, S a Fe, môžeš spustiť súboj so Železným strážcom. Desať zásahov z vodnej pušky ho úplne zastaví. Keď sa objavia fialové pruhy, uhni nabok. Po šiestom zásahu už strážca mieri priamo."
+	map_help.open("Zber atómov", "\n\n".join([movement, shooting, hazard, gear, water, boss_tip, goal]))
 
 func _request_new_game() -> void:
 	reset_confirmation.popup_centered(Vector2i(540, 180))
@@ -692,10 +706,10 @@ func _start_collection_map(starting_position := Vector2.INF, remaining := 0.0, c
 	ammo_selector.visible = not tutorial_active
 	ability_icon.get_parent().visible = not tutorial_active
 	collection_map = MapScene.instantiate()
-	collection_map.ammo_selected.connect(func(index: int): ammo_selector.update_ammo(collection_map.ammo_types, index))
+	collection_map.ammo_selected.connect(_update_ammo)
 	collection_map.robot_module = inventory.robot_module
-	collection_map.robot_weapon = inventory.robot_weapon
 	collection_map.water_rifle_unlocked = inventory.water_rifle_unlocked
+	collection_map.robot_weapon = inventory.robot_weapon
 	collection_map.water_recipe_known = research.researched.has("water")
 	collection_map.water_quest_started = inventory.water_quest_started
 	collection_map.cart_quest_started = inventory.cart_quest_started
@@ -723,7 +737,7 @@ func _start_collection_map(starting_position := Vector2.INF, remaining := 0.0, c
 func _unlock_water_rifle() -> void:
 	inventory.water_rifle_unlocked = true
 	_update_water_mission_label()
-	_show_water_toast("Vodná puška odomknutá\nNasaď ju potiahnutím do slotu v Menu → Robot.")
+	_show_water_toast("Vodná puška odomknutá\nNasaď ju v Menu → Robot a vysuň klávesom R.")
 	_save_progress()
 
 func _accept_water_quest() -> void:
@@ -766,13 +780,13 @@ func _update_water_mission_label() -> void:
 
 
 func _build_water_quest_hud() -> void:
-	water_quest_marker = UI.label(map_page, "", 30, Color("f6c563"), true)
+	water_quest_marker = UI.label(field_hud, "", 30, Color("f6c563"), true)
 	water_quest_marker.custom_minimum_size = Vector2(34, 41)
 	water_quest_marker.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	water_quest_marker.add_theme_constant_override("outline_size", 7)
 	water_quest_marker.add_theme_color_override("font_outline_color", Color("151322"))
 	water_quest_marker.hide()
-	water_quest_toast = UI.panel(map_page, UI.PANEL, 12, 12)
+	water_quest_toast = UI.panel(field_hud, UI.PANEL, 12, 12)
 	water_quest_toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	water_quest_toast.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	water_quest_toast.offset_left = -205
@@ -837,7 +851,8 @@ func _build_collection_over() -> void:
 	collection_over.hide()
 
 func _build_boss_controls() -> void:
-	boss_test_button = UI.button(map_page, "SPUSTIŤ BOSSA")
+	field_hud.add_child(boss_hud)
+	boss_test_button = UI.button(field_hud, "SPUSTIŤ BOSSA")
 	boss_test_button.name = "TestBoss"
 	boss_test_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	boss_test_button.offset_left = -158
@@ -853,16 +868,46 @@ func _build_boss_controls() -> void:
 	boss_victory.color = Color(0.035, 0.07, 0.10, 0.64)
 	boss_victory.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	map_page.add_child(boss_victory)
-	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	boss_victory.add_child(center)
-	var contents := UI.column(UI.panel(center, UI.PANEL, 26, 22), 14)
-	var title := UI.label(contents, "GRATULUJEME!", 28, UI.MINT, true)
+	boss_victory.visibility_changed.connect(func():
+		field_hud.visible = not boss_victory.visible
+		save_label.visible = not boss_victory.visible
+	)
+	shutdown_caption = UI.panel(boss_victory, UI.PANEL, 13, 14)
+	shutdown_caption.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	shutdown_caption.offset_left = -256
+	shutdown_caption.offset_right = 256
+	shutdown_caption.offset_top = 24
+	var lines := UI.column(shutdown_caption, 2)
+	var caption := UI.label(lines, "Korózia železa", 19, UI.MINT, true)
+	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var fact := UI.label(lines, "Vo vlhkom vzduchu železo reaguje s kyslíkom a hrdzavie.", 16)
+	fact.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	boss_skip = UI.button(boss_victory, "Preskočiť animáciu")
+	boss_skip.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	boss_skip.offset_left = -102
+	boss_skip.offset_right = 102
+	boss_skip.offset_top = -76
+	boss_skip.offset_bottom = -31
+	boss_skip.pressed.connect(func():
+		collection_map.boss.advance_rust(CollectionMap.GammaBoss.RUST_TIME)
+		_update_boss_victory()
+	)
+	boss_card = CenterContainer.new()
+	boss_card.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	boss_victory.add_child(boss_card)
+	var contents := UI.column(UI.panel(boss_card, UI.PANEL, 26, 22), 14)
+	var title := UI.label(contents, "Gratulujeme!", 28, UI.MINT, true)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var message := UI.label(contents, "Prešiel si demo verziu hry!", 18, UI.TEXT)
-	message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var reward := UI.label(contents, "NA MAPE JE NOVÝ PRVOK C", 17, Color("f6c563"), true)
-	reward.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var result := UI.label(contents, "Zastavil si Železného strážcu a dokončil demo.", 17, UI.TEXT)
+	result.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var reward := UI.row(UI.panel(contents, UI.CANVAS, 14, 14), 14)
+	var carbon := UI.label(UI.panel(reward, UI.CARD, 10, 10), "C", 30, Color("c5dcf4"), true)
+	carbon.custom_minimum_size.x = 40
+	carbon.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var description := UI.column(reward, 3)
+	description.alignment = BoxContainer.ALIGNMENT_CENTER
+	UI.label(description, "Odomknutý prvok · Uhlík", 18, UI.MINT, true)
+	UI.label(description, "Pozbieraj ho na mape a skús poskladať CO₂.", 15)
 	var actions := UI.row(contents, 10)
 	var exit_button := UI.button(actions, "Ukončiť hru")
 	exit_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -877,6 +922,18 @@ func _build_boss_controls() -> void:
 	)
 	boss_victory.hide()
 
+func _update_boss_victory() -> void:
+	var boss: CollectionMap.GammaBoss = collection_map.boss
+	var elapsed := boss.rust_elapsed
+	# Keep the shutdown visible even when the last water hit landed off screen.
+	var focus := smoothstep(0.0, 0.8, elapsed) * (1.0 - smoothstep(boss.RUST_TIME - 0.85, boss.RUST_TIME, elapsed))
+	collection_map.camera.position = (boss.position - collection_map.collector.position) * focus
+	boss_victory.color.a = 0.68 * smoothstep(boss.RUST_TIME - 0.65, boss.RUST_TIME, elapsed)
+	boss_card.visible = elapsed >= boss.RUST_TIME
+	boss_skip.visible = not boss_card.visible
+	shutdown_caption.visible = not boss_card.visible
+	shutdown_caption.modulate.a = smoothstep(0.0, 0.5, elapsed) * (1.0 - smoothstep(boss.RUST_TIME - 0.7, boss.RUST_TIME, elapsed))
+
 func _can_start_boss() -> bool:
 	return not tutorial_active and collection_map.active and inventory.has_boss_elements() and not is_instance_valid(collection_map.boss)
 
@@ -887,6 +944,9 @@ func _finish_boss(at: Vector2) -> void:
 	research.record_boss_defeat(at)
 	_refresh_carbon_progress()
 	boss_victory.visible = map_page.visible and collection_map.active
+	if boss_victory.visible:
+		boss_hud.hide()
+		_update_boss_victory()
 	_sync_collection_controls()
 	_save_progress()
 
@@ -903,8 +963,11 @@ func _show_collection_over() -> void:
 	collection_over.show()
 	_save_progress()
 
+func _update_ammo(index: int) -> void:
+	ammo_selector.update_ammo(collection_map.ammo_types, index, not collection_map.robot_weapon.is_empty(), collection_map.weapon_active)
+
 func _update_cargo(atoms: Array[Dictionary], capacity: int) -> void:
-	ammo_selector.update_ammo(collection_map.ammo_types, collection_map.ammo_index)
+	_update_ammo(collection_map.ammo_index)
 	var counts := {}
 	for atom in atoms:
 		counts[atom.element] = counts.get(atom.element, 0) + 1

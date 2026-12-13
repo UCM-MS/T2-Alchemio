@@ -41,7 +41,8 @@ func run() -> void:
 	check(garage.detail_name.text == "Hák", "H₂O displays the hook")
 	garage.cards.get_node("hydrogen").pressed.emit()
 	check(garage.detail_name.text == "Vodná bublina", "H₂ displays the bubble projectile")
-	check(garage.weapon_buttons.size() == 2 and garage.weapon_buttons.water_rifle.disabled and garage.weapon_slot_label.text == "Obyčajná puška", "The separate weapon slot starts with the atom rifle and shows a locked water rifle")
+	check(garage.weapon_buttons.keys() == ["water_rifle"] and garage.weapon_buttons.water_rifle.disabled, "Only the locked water rifle appears on the weapon shelf")
+	check(garage.weapon_slot_label.text == "Prázdny slot" and game.inventory.robot_weapon == "", "The built-in vacuum takes no weapon slot")
 	var water_card: Button = garage.weapon_buttons.water_rifle
 	var weapon_drag := {"garage": garage, "weapon_id": "water_rifle"}
 	check(garage.weapon_icons.water_rifle.locked and garage._drag_weapon(Vector2.ZERO, "water_rifle", water_card) == null, "A locked rifle displays a padlock and cannot be dragged")
@@ -50,11 +51,12 @@ func run() -> void:
 	check(not garage.weapon_icons.water_rifle.locked and not garage._can_drop_module(Vector2.ZERO, weapon_drag), "An unlocked rifle can only go into the weapon slot")
 	check(not garage._can_drop_weapon(Vector2.ZERO, {"garage": garage, "id": "hydrogen"}), "The weapon slot rejects ability cards")
 	water_card.pressed.emit()
-	check(game.inventory.robot_weapon == "atom_rifle", "Clicking the rifle card does not equip it")
+	check(game.inventory.robot_weapon == "", "Clicking the rifle card does not equip it")
 	await drag_to_slot(water_card, garage.weapon_slot)
 	check(game.inventory.robot_weapon == "water_rifle" and garage.robot.water_cannon_equipped, "Dropping the water rifle equips it and updates the robot")
-	await drag_to_slot(garage.weapon_buttons.atom_rifle, garage.weapon_slot)
-	check(game.inventory.robot_weapon == "atom_rifle" and not garage.robot.water_cannon_equipped, "The original rifle can be dragged back into the slot")
+	check(not arena.toggle_weapon() and not arena.weapon_active, "The garage preview cannot activate the field attachment")
+	garage.remove_weapon_button.pressed.emit()
+	check(game.inventory.robot_weapon == "" and not garage.robot.water_cannon_equipped and garage.weapon_slot_label.text == "Prázdny slot", "Removing the attachment restores the vacuum and leaves the slot empty")
 	game.inventory.water_rifle_unlocked = false
 	garage._refresh()
 	var drag := {"garage": garage, "id": "H"}
@@ -75,6 +77,9 @@ func run() -> void:
 	var save: Dictionary = game.save_service.snapshot(game.inventory, game.research)
 	var restored: Dictionary = game.save_service.validate(JSON.parse_string(JSON.stringify(save)))
 	check(restored.get("robot_module") == "hydrogen" and restored.inventory.hydrogen == 0, "Save restores the module without duplicating stock")
+	save.robot_weapon = "atom_rifle"
+	restored = game.save_service.validate(save)
+	check(restored.get("robot_weapon") == "", "Legacy atom rifle saves load with an empty attachment slot")
 	save.version = 4
 	save.inventory.hydrogen = 1
 	restored = game.save_service.validate(save)
@@ -94,6 +99,7 @@ func run() -> void:
 	await drag_to_slot(garage.cards.get_node("water"), garage.slot)
 	garage.back_button.pressed.emit()
 	check(not arena.controls_blocked and game.map_page.visible, "Closing the garage restores the same collection")
+	check(not arena.toggle_weapon() and not arena.weapon_active, "The empty attachment slot cannot be activated")
 
 	arena.collector.aim_at(arena.collector.position + Vector2.RIGHT * 100.0)
 	var atom = arena.free_atoms[0]

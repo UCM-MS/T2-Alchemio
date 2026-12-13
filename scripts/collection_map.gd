@@ -42,6 +42,8 @@ const BOSS_BALL_SPEED_INTERVAL := 10.0
 const BOSS_BALL_SPEED_STEP := 0.08
 const BOSS_BALL_MAX_SPEED := 1.5
 const POST_BOSS_BALL_SPEED := 1.1
+const SUPPLY_INTERVAL := 4.0
+const SUPPLY_TARGET := {"H": 14, "O": 9}
 const BALL_SPAWN_RATE_PER_SECOND := 0.015
 const MAX_BALL_SPAWN_RATE := 3.0
 const BALL_MIN_SPAWN_DISTANCE := 520.0
@@ -86,6 +88,10 @@ var lives := MAX_LIVES
 var collection_time := 0.0
 var ball_speed_multiplier := 1.0
 var boss_fight_time := 0.0
+var supply_in := SUPPLY_INTERVAL
+# The original field reserves 0–47 for H/O and 48–71 for carbon.
+var next_supply_id := 72
+var supply_elements: Dictionary = {}
 var ammo_index := 0
 var ammo_types: Array[Dictionary] = []
 var shots: Array[AtomShot] = []
@@ -119,11 +125,16 @@ var cart_delivery := {"H": 0, "O": 0, "water": 0}
 var cart_mission: CartMission
 var water_recipe_known := false
 var water_quest_started := false
-var robot_weapon := Inventory.ATOM_RIFLE:
+var weapon_active := false
+var _last_atom_symbol := ""
+var robot_weapon := "":
 	set(value):
+		if robot_weapon == value:
+			return
 		robot_weapon = value
+		weapon_active = false
 		if is_instance_valid(collector):
-			collector.set_water_cannon(robot_weapon == Inventory.WATER_RIFLE)
+			collector.set_water_cannon(false)
 			_sync_ammo()
 			ammo_selected.emit(ammo_index)
 var hook_phase := HookPhase.IDLE
@@ -148,7 +159,6 @@ func _ready() -> void:
 		available_elements = ["O"]
 	capacity = TutorialContent.OXYGEN_ATOMS if tutorial_mode else int(data["collection"]["capacity"])
 	collector = Collector.new()
-	collector.set_water_cannon(robot_weapon == Inventory.WATER_RIFLE)
 	collector.name = "Collector"
 	collector.arena_size = arena_size
 	var padding := Vector2.ONE * Collector.EDGE_MARGIN
@@ -204,6 +214,9 @@ func _spawn_tutorial_atoms(elements: Array) -> void:
 		free_atoms[i] = atom
 
 func _spawn_regular_atoms(elements: Array) -> void:
+	for element in elements:
+		if element.id in SUPPLY_TARGET:
+			supply_elements[element.id] = element
 	# Spawn in world coordinates, independently of the window and camera.
 	for i in 48:
 		var at := Vector2(220 + (i % 8) * 305, 200 + floori(i / 8.0) * 280)
@@ -277,11 +290,13 @@ func _input(event: InputEvent) -> void:
 func fire_selected_atom() -> bool:
 	if not active or controls_blocked or (tutorial_mode and not tutorial_shooting_enabled):
 		return false
+	if collector.water_cannon_moving():
+		return false
 	if _send_prepared_water():
 		return true
 	if cargo.is_empty():
 		return false
-	if robot_weapon == Inventory.WATER_RIFLE:
+	if weapon_active:
 		return _launch_water(Vector2.from_angle(collector.heading))
 	if ammo_types.is_empty():
 		return false
@@ -313,10 +328,13 @@ func _remove_cargo_at(index: int) -> void:
 func _sync_ammo() -> void:
 	var selected: String = ammo_types[ammo_index].element if ammo_index < ammo_types.size() else ""
 	ammo_types = []
-	if robot_weapon == Inventory.WATER_RIFLE:
+	if weapon_active:
 		if not _water_ingredients().is_empty():
 			ammo_types.append({"element": "H₂O"})
 	else:
+		if not _last_atom_symbol.is_empty():
+			selected = _last_atom_symbol
+			_last_atom_symbol = ""
 		var seen := {}
 		for record in cargo:
 			if not seen.has(record.element):
@@ -329,12 +347,29 @@ func _publish_cargo() -> void:
 	_sync_ammo()
 	cargo_changed.emit(cargo.duplicate(true), capacity)
 
+func toggle_weapon() -> bool:
+	if not active or controls_blocked or tutorial_mode or get_tree().paused:
+		return false
+	if robot_weapon != Inventory.WATER_RIFLE or not water_rifle_unlocked:
+		return false
+	if not weapon_active and not ammo_types.is_empty():
+		_last_atom_symbol = ammo_types[ammo_index].element
+	weapon_active = not weapon_active
+	collector.set_water_cannon(weapon_active, true)
+	_sync_ammo()
+	ammo_selected.emit(ammo_index)
+	return true
+
 func _unhandled_key_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_SPACE:
-		if active and not controls_blocked and not robot_module.is_empty():
-			collector.aim_at(get_global_mouse_position())
-			activate_ability()
+	if not event is InputEventKey or not event.pressed or event.echo:
+		return
+	if event.physical_keycode == KEY_R or event.keycode == KEY_R:
+		if toggle_weapon():
 			get_viewport().set_input_as_handled()
+	elif event.physical_keycode == KEY_SPACE and active and not controls_blocked and not robot_module.is_empty():
+		collector.aim_at(get_global_mouse_position())
+		activate_ability()
+		get_viewport().set_input_as_handled()
 
 func activate_ability() -> bool:
 	if not active or controls_blocked or ability_cooldown > 0.0 or not Abilities.MODULES.has(robot_module):
@@ -598,6 +633,7 @@ func _physics_process(delta: float) -> void:
 	_block_collector_at_boss(previous_position)
 	collector.aim_at(get_global_mouse_position())
 	if delta > 0.0:
+		collector.advance_water_cannon(delta)
 		collector.advance_blink(delta)
 		_advance_hook(delta)
 		_advance_water_barrier(delta)
@@ -762,7 +798,7 @@ func _advance_shots(delta: float) -> void:
 				_bounce_free_atom_from_boss(atom, start)
 				shot.direction = atom.velocity.normalized()
 			else:
-				boss.receive_hit(1)
+				boss.receive_hit(1, start.lerp(end, boss_time))
 				shots.remove_at(index)
 				atom.hide()
 				atom.queue_free()
@@ -1134,6 +1170,10 @@ func _advance_boss(delta: float) -> void:
 	if not boss.wreck:
 		boss_fight_time += delta
 		ball_speed_multiplier = minf(BOSS_BALL_MAX_SPEED, 1.0 + floorf(boss_fight_time / BOSS_BALL_SPEED_INTERVAL) * BOSS_BALL_SPEED_STEP)
+		supply_in -= delta
+		if supply_in <= 0.0:
+			supply_in = SUPPLY_INTERVAL
+			_replenish_boss_atoms()
 	boss.advance(delta, collector.position, arena_size)
 	if boss.wreck and boss.relay_clock <= 0.0:
 		boss.relay_clock = GammaBoss.WRECK_GAMMA_INTERVAL
@@ -1142,6 +1182,30 @@ func _advance_boss(delta: float) -> void:
 		var spawn := (boss.position + heading * 470.0).clamp(Vector2.ZERO, arena_size)
 		_add_ball(spawn, target, 235.0)
 		boss.relay_side = (boss.relay_side + 1) % 3
+
+func _replenish_boss_atoms() -> void:
+	# Missed water rounds can strand a finite supply at the map edge.
+	# Only replenish scarce loose ingredients, never put them directly into the bag.
+	var loose := {"H": 0, "O": 0}
+	for atom: Atom in free_atoms.values():
+		if loose.has(atom.element_id):
+			loose[atom.element_id] += 1
+	for symbol in ["H", "O", "H"]:
+		if loose[symbol] >= SUPPLY_TARGET[symbol]:
+			continue
+		var padding := Vector2.ONE * Atom.RADIUS
+		var angle := randf_range(0.0, TAU)
+		for i in 12:
+			var axis := Vector2.from_angle(angle + i * TAU / 12.0)
+			var at := collector.position + axis * 290.0
+			if at != at.clamp(padding, arena_size - padding) or at.distance_to(boss.position) < GammaBoss.MUZZLE_DISTANCE + Atom.RADIUS:
+				continue
+			_spawn_drifting_atom(next_supply_id, supply_elements[symbol], at)
+			var atom: Atom = free_atoms[next_supply_id]
+			atom.velocity = -axis.rotated(randf_range(-0.4, 0.4)) * atom.velocity.length()
+			loose[symbol] += 1
+			next_supply_id += 1
+			break
 
 func _fire_boss_side(side: int) -> void:
 	for barrel in GammaBoss.BARREL_ANGLES[side].size():
@@ -1206,7 +1270,8 @@ func _water_hits_boss(molecule: WaterProjectile, held: bool) -> bool:
 			molecule.direction = molecule.direction.bounce(normal)
 			molecule.speed = maxf(molecule.speed, WaterProjectile.DRIFT_SPEED)
 		return true
-	boss.receive_water_hit(molecule.fired_by_rifle and not held)
+	var contact_point := molecule.previous_position + hit_offset + molecule.motion * earliest
+	boss.receive_water_hit(molecule.fired_by_rifle and not held, contact_point)
 	water_projectiles.erase(molecule)
 	molecule.hide()
 	molecule.queue_free()
@@ -1307,6 +1372,8 @@ func _add_ball(spawn: Vector2, target: Vector2, speed: float) -> void:
 	ball.set_flight_sound_enabled(active and not controls_blocked and not ball.velocity.is_zero_approx())
 
 func _sync_gamma_audio() -> void:
+	if is_instance_valid(boss) and (not active or (controls_blocked and not boss.wreck)):
+		boss.audio.stop_all()
 	for ball in balls:
 		ball.set_flight_sound_enabled(active and not controls_blocked and ball != hook_target and not ball.velocity.is_zero_approx())
 

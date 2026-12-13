@@ -38,6 +38,8 @@ var inspected_id := ""
 var weapon_slot: PanelContainer
 var weapon_slot_label: Label
 var weapon_slot_icon: WeaponIcon
+var remove_weapon_button: Button
+var weapon_actions: VBoxContainer
 var weapon_buttons := {}
 var weapon_icons := {}
 var weapon_states := {}
@@ -148,8 +150,11 @@ func _build_weapon_slot(parent: Control) -> void:
 	var mount := UI.column(parent, 5)
 	mount.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	var caption := UI.label(mount, "Slot zbrane", 16, UI.MINT, true)
+	caption.custom_minimum_size.x = 148
+	caption.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	weapon_slot = UI.panel(mount, UI.BG, 8, 18)
+	var row := UI.row(mount, 12)
+	weapon_slot = UI.panel(row, UI.BG, 8, 18)
 	weapon_slot.name = "WeaponSlot"
 	weapon_slot.custom_minimum_size = Vector2(148, 98)
 	weapon_slot.set_drag_forwarding(Callable(), _can_drop_weapon, _drop_weapon)
@@ -163,6 +168,12 @@ func _build_weapon_slot(parent: Control) -> void:
 	selected.add_child(weapon_slot_icon)
 	weapon_slot_label = UI.label(selected, "", 14, UI.TEXT, true)
 	weapon_slot_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	weapon_actions = UI.column(row, 6)
+	weapon_actions.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var hint := UI.label(weapon_actions, "R v teréne\nZapnúť / vypnúť", 13, UI.MINT)
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	remove_weapon_button = UI.button(weapon_actions, "Odobrať")
+	remove_weapon_button.pressed.connect(_remove_weapon)
 
 func _build_weapon_shelf(parent: Control) -> void:
 	var shelf := UI.column(parent, 8)
@@ -170,6 +181,7 @@ func _build_weapon_shelf(parent: Control) -> void:
 	UI.label(header, "Zbrane", 16, UI.TEXT, true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	UI.label(header, "Potiahni do slotu.", 14, UI.MUTED)
 	var choices := UI.row(shelf, CARD_GAP)
+	choices.alignment = BoxContainer.ALIGNMENT_CENTER
 	for id in Inventory.WEAPON_NAMES:
 		var choice := UI.button(choices, "")
 		choice.custom_minimum_size = Vector2(126, CARD_SIZE.y)
@@ -211,6 +223,15 @@ func _drop_weapon(position: Vector2, data: Variant) -> void:
 	if _can_drop_weapon(position, data) and inventory.equip_weapon(data.weapon_id):
 		_refresh()
 		weapon_changed.emit()
+
+func _remove_weapon() -> void:
+	if inventory.unequip_weapon():
+		_refresh()
+		weapon_changed.emit()
+
+func _process(delta: float) -> void:
+	if visible and robot.water_cannon_moving():
+		robot.advance_water_cannon(delta)
 
 func show_for(stock: RefCounted, progress: RefCounted, back_text: String, can_start_collection: bool) -> void:
 	inventory = stock
@@ -284,9 +305,10 @@ func _refresh() -> void:
 	slot_label.text = ability.get("name", "Prázdny slot")
 	remove_button.disabled = id.is_empty()
 	robot.set_ability_equipment(ability.get("mode", ""))
-	robot.set_water_cannon(inventory.robot_weapon == Inventory.WATER_RIFLE)
-	weapon_slot_label.text = Inventory.WEAPON_NAMES[inventory.robot_weapon]
+	robot.set_water_cannon(inventory.robot_weapon == Inventory.WATER_RIFLE, visible)
+	weapon_slot_label.text = Inventory.WEAPON_NAMES.get(inventory.robot_weapon, "Prázdny slot")
 	weapon_slot_icon.water = inventory.robot_weapon == Inventory.WATER_RIFLE
+	weapon_actions.visible = not inventory.robot_weapon.is_empty()
 	for weapon_id in weapon_buttons:
 		var weapon: Button = weapon_buttons[weapon_id]
 		var equipped: bool = inventory.robot_weapon == weapon_id
@@ -295,7 +317,7 @@ func _refresh() -> void:
 		weapon.mouse_default_cursor_shape = Control.CURSOR_DRAG if not locked and not equipped else Control.CURSOR_ARROW
 		weapon_states[weapon_id].text = "Zamknutá" if locked else ("Nasadená" if equipped else "")
 		weapon.disabled = locked
-		weapon.tooltip_text = "Doruč vodu smädnému robotovi v teréne." if locked else ("2 H + 1 O na výstrel molekuly vody." if weapon_id == Inventory.WATER_RIFLE else "Strieľa jednotlivé atómy z vrecka.")
+		weapon.tooltip_text = "Doruč vodu smädnému robotovi v teréne." if locked else "Klávesom R ju vysunieš alebo schováš. Na výstrel potrebuješ 2 H a 1 O."
 		weapon.add_theme_stylebox_override("normal", UI.box(UI.ACTIVE if equipped else UI.PANEL, UI.TEAL if equipped else UI.EDGE, 16, 8, 2 if equipped else 1))
 	_update_slot_outline()
 	for module_id in tiles:

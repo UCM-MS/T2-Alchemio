@@ -170,6 +170,7 @@ func run_checks() -> void:
 	check_water_projectile(main.collection_map)
 	check_cart_mission(main)
 	check_boss(main)
+	check_boss_warning_and_supplies()
 	main.queue_free()
 	await process_frame
 	if OS.is_debug_build():
@@ -530,18 +531,55 @@ func check_water_mission(main: Control) -> void:
 	main.garage._drop_weapon(Vector2.ZERO, weapon_drag)
 	check(main.garage.robot.water_cannon_equipped and main.garage.weapon_slot_label.text == "Vodná puška", "The garage equips and previews the water cannon")
 	main._close_garage()
-	check(arena.robot_weapon == "water_rifle" and arena.collector.water_cannon_equipped, "The equipped cannon appears on the field robot")
+	check(arena.robot_weapon == "water_rifle" and not arena.weapon_active and is_zero_approx(arena.collector.water_extension), "The installed water rifle starts stowed on the field")
 	var checkpoint: Dictionary = main.save_service.validate(main.save_service.snapshot(main.inventory, main.research))
 	check(checkpoint.water_quest_started and checkpoint.water_rifle_unlocked and checkpoint.robot_weapon == "water_rifle", "Quest, weapon unlock and equipment survive save validation")
 	arena.collector.position = origin
 
+func switch_water_mode(arena: Node2D, enabled: bool) -> void:
+	var key := InputEventKey.new()
+	key.keycode = KEY_R
+	key.physical_keycode = KEY_R
+	key.pressed = true
+	root.push_input(key, true)
+	check(arena.weapon_active == enabled, "R toggles the installed attachment")
+	key.echo = true
+	root.push_input(key, true)
+	check(arena.weapon_active == enabled, "Holding R does not repeatedly toggle the attachment")
+	key.echo = false
+	key.pressed = false
+	root.push_input(key, true)
+	arena.collector.advance_water_cannon(0.5)
+	check(is_equal_approx(arena.collector.water_extension, 1.0 if enabled else 0.0), "Releasing R lets the transformation reach the requested endpoint")
+
 func check_water_projectile(arena: Node2D) -> void:
+	switch_water_mode(arena, true)
 	check(not arena.fire_selected_atom(), "The water rifle does not fire without ingredients")
 	for id in [4, 5, 6, 8, 9, 10]:
 		arena.free_atoms[id].suction_cooldown = 0.0
 		arena.collect_atom(id)
 	var origin: Vector2 = arena.collector.position
 	arena.collector.aim_at(origin + Vector2.RIGHT * 100.0)
+	var contents: Array = arena.cargo.duplicate(true)
+	check(arena.toggle_weapon(), "A loaded attachment can be stowed")
+	arena.collector.advance_water_cannon(0.2)
+	var partial: float = arena.collector.water_extension
+	check(partial > 0.0 and partial < 1.0 and not arena.fire_selected_atom(), "Stowing animates and prevents an accidental atom shot")
+	check(arena.toggle_weapon() and is_equal_approx(arena.collector.water_extension, partial), "Reversing mid-animation preserves the current extension")
+	arena.collector.advance_water_cannon(0.1)
+	check(arena.collector.water_extension > partial and not arena.fire_selected_atom(), "Reversing extends smoothly without firing water")
+	switch_water_mode(arena, false)
+	check(arena.ammo_types.map(func(item): return item.element) == ["H", "O"], "Stowing restores the vacuum's individual atom choices")
+	var wheel := InputEventMouseButton.new()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
+	wheel.pressed = true
+	arena.handle_map_input(wheel)
+	check(arena.ammo_index == 1, "The stowed vacuum can select oxygen")
+	switch_water_mode(arena, true)
+	switch_water_mode(arena, false)
+	check(arena.ammo_index == 1, "The vacuum remembers the selected oxygen after a water-mode cycle")
+	switch_water_mode(arena, true)
+	check(arena.cargo == contents and arena.shots.is_empty() and arena.water_projectiles.is_empty(), "Changing modes never spends cargo or launches a shot")
 	check(arena.ammo_types.map(func(item): return item.element) == ["H₂O"], "The rifle only offers a funded water round")
 	check(arena.fire_selected_atom(), "The water rifle launches a molecule outside of the station")
 	var molecule = arena.water_projectiles[0]
@@ -594,14 +632,14 @@ func check_cart_mission(main: Control) -> void:
 	check(main.inventory.cart_quest_started and main.water_quest_toast_label.text.contains("Naplň vozík"), "Meeting the merchant starts the quota quest")
 	arena.collector.position = bed + Vector2.UP * 150.0
 	arena.collector.aim_at(bed)
-	arena.robot_weapon = "atom_rifle"
+	switch_water_mode(arena, false)
 	for id in [16, 17, 18, 19]:
 		arena.free_atoms[id].suction_cooldown = 0.0
 		check(arena.collect_atom(id) and arena.fire_selected_atom(), "A single atom is fired towards the cart")
 		arena._advance_shots(0.25)
 		arena._advance_shots(0.3)
 	check(cart.counts == {"H": 2, "O": 2, "water": 0} and not main.inventory.shop_unlocked(), "The cart counts H and O but still needs water")
-	arena.robot_weapon = "water_rifle"
+	switch_water_mode(arena, true)
 	for batch in [[20, 21, 22], [24, 23, 26]]:
 		for id in batch:
 			arena.free_atoms[id].suction_cooldown = 0.0
@@ -664,6 +702,8 @@ func check_boss(main: Control) -> void:
 	check(main.inventory.stock.Mg == 1 and main.inventory.stock.S == 1 and main.inventory.stock.Fe == 1, "Starting the boss does not spend the three elements")
 	if not is_instance_valid(boss):
 		return
+	main._process(0.0)
+	check(main.boss_hud.visible, "The active encounter shows the Fe HUD")
 	arena.ball_spawn_in = 10000.0
 	check(is_equal_approx(arena.ball_speed_multiplier, 1.0), "The boss fight starts at the initial gamma speed")
 	check_hooked_boss(arena)
@@ -700,10 +740,14 @@ func check_boss(main: Control) -> void:
 		var offset: float = boss.side_offset(side)
 		check(boss._first_aligned_side(offset + 0.1, 0.12) == side, "Each group can be the first to align clockwise")
 		check(boss._first_aligned_side(offset - 0.1, -0.12) == side, "Each group can be the first to align counterclockwise")
+	var warning_seen := false
 	for i in 500:
 		boss._advance_attack(0.02, player_dodge)
+		if boss.attack_phase == boss.AttackPhase.CHARGE:
+			warning_seen = true
 		if not fired.is_empty():
 			break
+	check(warning_seen, "A full turn must lead to a visible warning before any volley")
 	check(fired.size() == 1 and volleys[0] == fired[0] + 1 and arena.balls.size() == volley_start + volleys[0], "The first group aligned in the second rotation fires one gamma per cannon")
 	if not fired.is_empty():
 		var aim_error := absf(angle_difference(boss.side_direction(fired[0]).angle(), boss.position.angle_to_point(player_dodge)))
@@ -723,13 +767,13 @@ func check_boss(main: Control) -> void:
 	while not arena.balls.is_empty():
 		arena._remove_ball_at(0)
 	arena.clear_cargo()
-	arena.robot_weapon = "atom_rifle"
+	switch_water_mode(arena, false)
 	load_boss_round(arena, 100, [0])
 	check(arena.fire_selected_atom(), "An atom can be fired at the boss")
 	arena._advance_shots(arena.SHOT_LOAD_TIME)
 	arena._advance_shots(0.45)
 	check(boss.hp == 999, "An atom removes one HP")
-	arena.robot_weapon = "water_rifle"
+	switch_water_mode(arena, true)
 	var previous_rust: float = boss.rust_fraction()
 	for i in 10:
 		load_boss_round(arena, 101 + i * 3, [0, 0, 1])
@@ -764,11 +808,16 @@ func check_boss(main: Control) -> void:
 	check(is_equal_approx(arena.ball_speed_multiplier, 1.1), "Gamma speed drops to 1.1× immediately after victory")
 	var wreck_at: Vector2 = boss.position
 	arena._physics_process(4.0)
+	main._process(0.0)
+	check(not main.boss_card.visible and main.boss_skip.visible and not main.field_hud.visible, "The unobstructed rust animation precedes the victory card")
 	check(boss.rust_elapsed == 4.0 and boss.rust_elapsed < boss.RUST_TIME, "Rust still animates after four seconds")
 	arena._physics_process(1.0)
+	main._process(0.0)
+	check(main.boss_card.visible and arena.camera.position.is_zero_approx(), "The award appears after the camera returns to the player")
 	check(boss.rust_elapsed == 5.0 and boss.rust_elapsed == boss.RUST_TIME, "Rust finishes in five seconds")
 	var resume: Button = main.boss_victory.find_child("ContinueAfterBoss", true, false)
 	resume.pressed.emit()
+	check(main.field_hud.visible and not main.boss_hud.visible, "The normal field HUD returns without a boss meter")
 	check(not main.boss_victory.visible and not arena.controls_blocked, "Continuing resumes the field")
 	check_hooked_boss(arena)
 	arena.collector.position = boss.position + Vector2(180, 0)
@@ -806,6 +855,49 @@ func check_boss(main: Control) -> void:
 	check(main.preview_page.visible and main.preview_page.board.graph.atoms[48].element == "C", "Collected carbon reaches the assembly graph")
 	main._start_new_collection()
 	check(main.collection_map.boss.wreck and is_equal_approx(main.collection_map.ball_speed_multiplier, 1.1), "Reopening the field after victory restores the 1.1× multiplier")
+
+func check_boss_warning_and_supplies() -> void:
+	var arena = load("res://scenes/collection_map.tscn").instantiate()
+	root.add_child(arena)
+	arena.set_physics_process(false)
+	arena.start_boss()
+	var boss = arena.boss
+	var origin: Vector2 = boss.position
+	boss.ring_angle = origin.angle_to_point(arena.collector.position) - boss.side_offset(2)
+	var heading: float = boss.ring_angle
+	boss._begin_charge(2)
+	arena.collector.position.y += 200.0
+	arena.controls_blocked = true
+	arena._physics_process(2.0)
+	check(boss.charge_left == boss.CHARGE_TIME, "Pausing freezes a pending attack")
+	arena.controls_blocked = false
+	arena._advance_boss(boss.CHARGE_TIME - 0.01)
+	check(arena.balls.is_empty() and boss.position == origin and boss.ring_angle == heading, "Dodging during charge cannot move the marked lanes")
+	arena._advance_boss(0.02)
+	check(arena.balls.size() == 3, "The locked group fires a single volley at the end of the warning")
+	for i in arena.balls.size():
+		var ray := Vector2.from_angle(heading + boss.side_offset(2) + boss.BARREL_ANGLES[2][i])
+		check(arena.balls[i].velocity.normalized().is_equal_approx(ray), "Gamma follows each previewed ray")
+	for atom in arena.free_atoms.values():
+		atom.queue_free()
+	arena.free_atoms.clear()
+	arena._advance_boss(arena.SUPPLY_INTERVAL)
+	var counts := {"H": 0, "O": 0}
+	for atom in arena.free_atoms.values():
+		counts[atom.element_id] += 1
+		check(atom.atom_id >= 72 and atom.velocity.length() > 0.0, "Extra atoms drift with IDs outside the carbon range")
+	check(counts.H == 2 and counts.O == 1 and arena.cargo.is_empty(), "An exhausted field gets enough loose ingredients for one water shot")
+	for i in 15:
+		arena._replenish_boss_atoms()
+	check(arena.free_atoms.size() == arena.SUPPLY_TARGET.H + arena.SUPPLY_TARGET.O, "The replenishment stops at its target")
+	boss._begin_charge(1)
+	boss.receive_hit(boss.hp)
+	arena.clear_cargo()
+	var removed: int = arena.free_atoms.keys()[0]
+	arena.collect_atom(removed)
+	arena._advance_boss(arena.SUPPLY_INTERVAL + 0.1)
+	check(arena.balls.size() == 3 and not arena.free_atoms.has(removed) and arena.free_atoms.size() == 22, "Victory cancels the telegraphed attack and further resupply")
+	arena.queue_free()
 
 func check_hooked_boss(arena: Node2D) -> void:
 	var boss = arena.boss

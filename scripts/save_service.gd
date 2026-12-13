@@ -117,7 +117,8 @@ func validate(value: Variant) -> Dictionary:
 			return {}
 		if not researched.has(module):
 			module = ""
-	var weapon := Inventory.WATER_RIFLE if water_unlocked and value.get("robot_weapon") == Inventory.WATER_RIFLE else Inventory.ATOM_RIFLE
+	# Legacy saves stored the vacuum's built-in intake as "atom_rifle".
+	var weapon := Inventory.WATER_RIFLE if water_unlocked and value.get("robot_weapon") == Inventory.WATER_RIFLE else ""
 	return {
 		"inventory": totals,
 		"robot_module": module,

@@ -6,6 +6,7 @@ const RADIUS := 22.0
 const SPEED := 255.0
 const INTAKE_OFFSET := WeaponArt.INTAKE_OFFSET
 const INTAKE_HALF_WIDTH := WeaponArt.INTAKE_HALF_WIDTH
+const WATER_DEPLOY_TIME := 0.5
 const SIDE_BRUSH_HUB := Vector2(9.0, 20.0)
 const SUCTION_RANGE := 168.0
 const SUCTION_HALF_ANGLE := PI / 4.0
@@ -40,6 +41,7 @@ class SuctionTrail:
 var suction_trails: Dictionary[int, SuctionTrail] = {}
 var hook_equipped := false
 var water_cannon_equipped := false
+var water_extension := 0.0
 var blink_equipped := false
 var barrier_cap_visible := false
 var hook_casting := false
@@ -78,8 +80,22 @@ func set_ability_equipment(mode: String, barrier_expanded := false) -> void:
 		blink_dagger = _load_equipment_svg(BLINK_DAGGER_PATH)
 	queue_redraw()
 
-func set_water_cannon(equipped: bool) -> void:
+func set_water_cannon(equipped: bool, animated := false) -> void:
 	water_cannon_equipped = equipped
+	if not animated:
+		water_extension = float(equipped)
+	queue_redraw()
+
+func water_cannon_moving() -> bool:
+	return water_extension != float(water_cannon_equipped)
+
+func advance_water_cannon(delta: float) -> void:
+	if not water_cannon_moving():
+		return
+	var target := float(water_cannon_equipped)
+	water_extension = move_toward(water_extension, target, delta / WATER_DEPLOY_TIME)
+	if absf(water_extension - target) < 0.00001:
+		water_extension = target
 	queue_redraw()
 
 static func _load_equipment_svg(path: String) -> Texture2D:
@@ -281,7 +297,7 @@ func _draw_chassis(center: Vector2, angle: float, scale_amount: float, ghost: fl
 	_draw_body_circle(Vector2(-9, -5), 2.0, _chassis_color(Color("a0c9c6"), ghost, opacity))
 	_draw_body_line(Vector2(4, -6), Vector2(4, 6), _chassis_color(Color("738c94"), ghost, opacity), 1.0)
 
-	WeaponArt.draw(self, Vector2.ZERO, drawing_scale, water_cannon_equipped, suction_enabled, _chassis_color.bind(ghost, opacity))
+	WeaponArt.draw(self, Vector2.ZERO, drawing_scale, water_extension, suction_enabled, _chassis_color.bind(ghost, opacity))
 	if ghost > 0.0:
 		draw_arc(Vector2.ZERO, (RADIUS + 1.0) * drawing_scale, 0.0, TAU, 48, Color(BLINK_TINT, ghost * opacity), 1.5 * drawing_scale, true)
 	if barrier_cap_visible and barrier_emitter != null:

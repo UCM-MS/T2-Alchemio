@@ -21,10 +21,15 @@ func _draw() -> void:
 	var radius := minf(size.x, size.y) * 0.5 - 2.0
 	if radius <= 0.0:
 		return
-	var tint := Color("74cde7") if water else Color("ff9c4a")
+	if not water:
+		draw_arc(center, radius, 0.0, TAU, 48, UI.EDGE, 2.0, true)
+		for axis in [Vector2.RIGHT, Vector2.UP]:
+			draw_line(center - axis * radius * 0.42, center + axis * radius * 0.42, UI.MUTED, 2.0, true)
+		return
+	var tint := Color("74cde7")
 	draw_circle(center, radius, tint.darkened(0.84), true, -1.0, true)
-	var factor := minf(1.25, radius / 20.0)
-	WeaponArt.draw(self, center - Vector2(19.0 if water else 17.5, 0.0) * factor, factor, water)
+	var factor := radius / 20.0
+	WeaponArt.draw(self, center - Vector2(24, 0) * factor, factor, 1.0)
 	if locked:
 		UI.draw_icon_lock(self, center, radius)
 	draw_arc(center, radius, 0.0, TAU, 48, UI.EDGE if locked else tint, 2.0, true)

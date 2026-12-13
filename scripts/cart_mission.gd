@@ -3,6 +3,7 @@ extends Node2D
 const UI = preload("res://scripts/workspace_ui.gd")
 const Inventory = preload("res://scripts/inventory.gd")
 const Robot = preload("res://scripts/mission_robot.gd")
+const Wagon = preload("res://scripts/cargo_wagon.gd")
 const RADIUS := 54.0
 const TALK_RANGE := 110.0
 const AMBER := Color("efbd77")
@@ -12,12 +13,17 @@ var started := false
 var cart_offset := Vector2(92, 0)
 var speech_left := 0.0
 var speech_canvas: Node2D
+var wagon: Wagon
 
 func _ready() -> void:
+	wagon = Wagon.new()
+	wagon.counts = counts
+	wagon.position = cart_offset
+	add_child(wagon)
 	var robot := Robot.new()
 	robot.merchant = true
 	add_child(robot)
-	robot.aim_at(cart_offset)
+	robot.aim_at(-cart_offset)
 	speech_canvas = Node2D.new()
 	speech_canvas.z_index = 4
 	speech_canvas.draw.connect(_draw_speech)
@@ -33,6 +39,7 @@ func greet(collector_position: Vector2) -> bool:
 	return true
 
 func advance(delta: float) -> void:
+	wagon.advance(delta)
 	if speech_left > 0.0:
 		speech_left = maxf(0.0, speech_left - delta)
 		speech_canvas.queue_redraw()
@@ -42,19 +49,15 @@ func accepts(id: String) -> bool:
 
 func collect(id: String) -> void:
 	counts[id] += 1
-	queue_redraw()
+	wagon.delivered(id)
 
 func _draw() -> void:
-	var cargo_bed := Rect2(cart_offset - Vector2(48, 34), Vector2(96, 68))
-	draw_line(Vector2.ZERO, cart_offset, Color("6c7d83"), 5.0, true)
-	for wheel in [-1.0, 1.0]:
-		for side in [-1.0, 1.0]:
-			draw_circle(cart_offset + Vector2(wheel * 34.0, side * 35.0), 9.0, Color("253746"), true, -1.0, true)
-	draw_style_box(UI.box(Color("274453"), AMBER, 11, 0, 2), cargo_bed)
-	_label("Vozík", cart_offset + Vector2(0, -44), 15, AMBER)
-	if started:
-		_label("%d/2 H   %d/2 O" % [counts.H, counts.O], cart_offset + Vector2(0, -4), 13, UI.TEXT)
-		_label("%d/2 H₂O" % counts.water, cart_offset + Vector2(0, 16), 13, UI.TEXT)
+	var direction := cart_offset.normalized()
+	var hitch := direction * 26
+	var axle := cart_offset - direction * 47
+	draw_line(hitch, axle, Robot.INK, 10, true)
+	draw_line(hitch, axle, Color("ad8055"), 5, true)
+	draw_line(hitch + Vector2.UP, axle + Vector2.UP, AMBER, 1.5, true)
 
 func _draw_speech() -> void:
 	if speech_left <= 0.0:
@@ -64,9 +67,3 @@ func _draw_speech() -> void:
 	var box := Rect2(-width * 0.5 - 45.0, -110.0, width, 32.0)
 	speech_canvas.draw_style_box(UI.box(UI.PANEL, AMBER, 10, 0), box)
 	speech_canvas.draw_string(UI.FONT, box.position + Vector2(11, 21), message, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, UI.TEXT)
-
-func _label(value: String, baseline: Vector2, points: int, tint: Color) -> void:
-	var width := UI.FONT.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x
-	var at := baseline - Vector2(width * 0.5, 0.0)
-	draw_string_outline(UI.FONT, at, value, HORIZONTAL_ALIGNMENT_LEFT, -1, points, 4, UI.BG)
-	draw_string(UI.FONT, at, value, HORIZONTAL_ALIGNMENT_LEFT, -1, points, tint)

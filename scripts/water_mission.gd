@@ -99,6 +99,7 @@ func greet(at: Vector2) -> bool:
 	return true
 
 func advance(delta: float) -> void:
+	waiting_robot.advance(delta)
 	if assembly_elapsed >= 0.0:
 		assembly_elapsed = minf(ASSEMBLY_TIME, assembly_elapsed + delta)
 		var blend := smoothstep(0.0, ASSEMBLY_TIME, assembly_elapsed)
@@ -143,7 +144,6 @@ func complete() -> void:
 
 func _update_robot() -> void:
 	waiting_robot.awake = delivered
-	waiting_robot.modulate = Color.WHITE if delivered else Color("8ba3ad")
 	waiting_robot.visible = available and (not delivered or departure_elapsed >= 0.0)
 	waiting_robot.queue_redraw()
 
