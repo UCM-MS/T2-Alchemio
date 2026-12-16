@@ -47,6 +47,7 @@
   "substances": [
     {
       "id": "hydrogen",
+      "phase": "gas",
       "name": "Vodík",
       "formula": "H2",
       "display_formula": "H₂",
@@ -68,6 +69,7 @@
     },
     {
       "id": "oxygen",
+      "phase": "gas",
       "name": "Kyslík",
       "formula": "O2",
       "display_formula": "O₂",
@@ -89,6 +91,7 @@
     },
     {
       "id": "ozone",
+      "phase": "gas",
       "name": "Ozón",
       "formula": "O3",
       "display_formula": "O₃",
@@ -102,6 +105,7 @@
     },
     {
       "id": "water",
+      "phase": "liquid",
       "name": "Voda",
       "formula": "H2O",
       "display_formula": "H₂O",
@@ -129,6 +133,7 @@
     },
     {
       "id": "hydrogen_peroxide",
+      "phase": "liquid",
       "name": "Peroxid vodíka",
       "formula": "H2O2",
       "display_formula": "H₂O₂",
@@ -162,6 +167,7 @@
     },
     {
       "id": "solid_carbon",
+      "phase": "solid",
       "name": "Tuhý uhlík",
       "formula": "C",
       "display_formula": "C",
@@ -176,6 +182,7 @@
     },
     {
       "id": "carbon_dioxide",
+      "phase": "gas",
       "name": "Oxid uhličitý",
       "formula": "CO2",
       "display_formula": "CO₂",
@@ -203,6 +210,7 @@
     },
     {
       "id": "carbon_monoxide",
+      "phase": "gas",
       "name": "Oxid uhoľnatý",
       "formula": "CO",
       "display_formula": "CO",
@@ -228,6 +236,7 @@
     },
     {
       "id": "carbonated_water",
+      "phase": "liquid",
       "name": "Sýtená voda",
       "formula": "H2O + CO2(aq)",
       "display_formula": "H₂O + CO₂(aq)",
@@ -248,6 +257,7 @@
     },
     {
       "id": "methane",
+      "phase": "gas",
       "name": "Metán",
       "formula": "CH4",
       "display_formula": "CH₄",
@@ -287,6 +297,7 @@
     },
     {
       "id": "methanol",
+      "phase": "liquid",
       "name": "Metanol",
       "formula": "CH4O",
       "display_formula": "CH₃OH",
@@ -332,6 +343,7 @@
     },
     {
       "id": "ethanol",
+      "phase": "liquid",
       "name": "Etanol",
       "formula": "C2H6O",
       "display_formula": "C₂H₅OH",
@@ -395,6 +407,7 @@
     },
     {
       "id": "formic_acid",
+      "phase": "liquid",
       "name": "Kyselina mravčia",
       "formula": "CH2O2",
       "display_formula": "HCOOH",
@@ -434,6 +447,7 @@
     },
     {
       "id": "acetic_acid",
+      "phase": "liquid",
       "name": "Kyselina octová",
       "formula": "C2H4O2",
       "display_formula": "CH₃COOH",
@@ -491,6 +505,7 @@
     },
     {
       "id": "magnesium_oxide",
+      "phase": "solid",
       "name": "Oxid horečnatý",
       "formula": "MgO",
       "display_formula": "MgO",
@@ -503,6 +518,7 @@
     },
     {
       "id": "magnesium_hydroxide",
+      "phase": "solid",
       "name": "Hydroxid horečnatý",
       "formula": "Mg(OH)2",
       "display_formula": "Mg(OH)₂",
@@ -515,6 +531,7 @@
     },
     {
       "id": "sulfur_dioxide",
+      "phase": "gas",
       "name": "Oxid siričitý",
       "formula": "SO2",
       "display_formula": "SO₂",
@@ -527,6 +544,7 @@
     },
     {
       "id": "iron_sulfide",
+      "phase": "solid",
       "name": "Sulfid železnatý",
       "formula": "FeS",
       "display_formula": "FeS",
@@ -539,6 +557,7 @@
     },
     {
       "id": "rust",
+      "phase": "solid",
       "name": "Hrdza",
       "formula": "Fe2O3·nH2O",
       "display_formula": "Hrdza",
@@ -592,12 +611,14 @@
     "balance": {
       "name": "Laboratórne váhy",
       "station": "weighing",
+      "phases": ["gas", "liquid", "solid", "atom"],
       "actions": [],
       "instruction": "Odváž látky, zapíš meranie a po pokuse odváž všetky produkty."
     },
     "beaker": {
       "name": "Kadička",
       "station": "liquid",
+      "phases": ["liquid", "solid", "gas"],
       "actions": [
         "accelerate_time",
         "catalyst",
@@ -608,6 +629,7 @@
     "electrodes": {
       "name": "Elektrolyzér",
       "station": "liquid",
+      "phases": ["liquid"],
       "actions": [
         "current"
       ],
@@ -616,6 +638,7 @@
     "burner": {
       "name": "Plynový horák",
       "station": "combustion",
+      "inputs": ["hydrogen", "methane", "carbon_monoxide", "oxygen"],
       "actions": [
         "ignite"
       ],
@@ -624,6 +647,8 @@
     "solid_stand": {
       "name": "Stojan s horákom",
       "station": "combustion",
+      "phases": ["solid"],
+      "inputs": ["oxygen"],
       "requires_element": "C",
       "unlocks_with_shop": true,
       "actions": [
@@ -658,6 +683,7 @@
     "hydrogen_combustion": {
       "name": "Spaľovanie vodíka",
       "apparatus": "burner",
+      "duration": 1.9,
       "reactants": {
         "hydrogen": 2,
         "oxygen": 1
@@ -753,6 +779,7 @@
     "carbon_monoxide_combustion": {
       "name": "Horenie oxidu uhoľnatého",
       "apparatus": "burner",
+      "duration": 1.9,
       "requires_element": "C",
       "reactants": {"carbon_monoxide": 2, "oxygen": 1},
       "products": {"carbon_dioxide": 2},
@@ -854,6 +881,7 @@
     "combustion": {
       "name": "Spaľovanie metánu",
       "apparatus": "burner",
+      "duration": 1.9,
       "requires_element": "C",
       "reactants": {
         "methane": 1,

@@ -70,9 +70,9 @@ static func stock_items(catalog: Dictionary) -> Array:
 			modeled[substance.atoms[0]] = true
 	for element in catalog.elements:
 		if element.symbol not in modeled:
-			items.append({"id": element.symbol, "name": element.name, "display_formula": element.symbol, "atoms": [element.symbol], "is_atom": true})
+			items.append({"id": element.symbol, "name": element.name, "display_formula": element.symbol, "atoms": [element.symbol], "is_atom": true, "phase": "atom"})
 	for symbol in catalog.shop_offers:
-		items.append({"id": symbol, "name": catalog.shop_offers[symbol].name, "display_formula": symbol, "atoms": [symbol], "is_atom": true})
+		items.append({"id": symbol, "name": catalog.shop_offers[symbol].name, "display_formula": symbol, "atoms": [symbol], "is_atom": true, "phase": "solid"})
 	return items
 
 static func is_substance_available(substance: Dictionary, elements: Array, shop_offers: Dictionary) -> bool:
