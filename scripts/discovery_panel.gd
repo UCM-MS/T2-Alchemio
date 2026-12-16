@@ -100,10 +100,9 @@ func _refresh_list() -> void:
 	var cards := _substance_cards()
 	var visible_total: int = catalog.elements.size()
 	for item in catalog.substances:
-		if not item.get("transient", false):
+		if not _is_hidden_discovery(item):
 			visible_total += 1
-	if cards.any(func(card): return card.id == POLYOXIDE_CARD):
-		visible_total += 1
+	visible_total += cards.filter(_is_hidden_discovery).size()
 	counter.text = "%d / %d objavené" % [cards.size() + research.available_elements.size(), visible_total]
 	var matches := 0
 	var query := search.text.strip_edges()
@@ -112,7 +111,7 @@ func _refresh_list() -> void:
 		var is_hidden_group: bool = group == "Skryté objavy"
 		var items: Array = []
 		for record in (catalog.elements if is_element else cards):
-			if not is_element and bool(record.get("transient", false)) != is_hidden_group:
+			if not is_element and _is_hidden_discovery(record) != is_hidden_group:
 				continue
 			if is_element and record.id not in research.available_elements:
 				continue
@@ -136,13 +135,16 @@ func _refresh_list() -> void:
 	if matches == 0:
 		UI.label(entries, "Žiadne výsledky", 15, UI.MUTED)
 
+func _is_hidden_discovery(item: Dictionary) -> bool:
+	return item.get("hidden_discovery", false) or item.get("transient", false)
+
 func _toggle_group(group: String) -> void:
 	sections[group] = not sections[group]
 	_refresh_list()
 
 func _entry(item: Dictionary, is_element: bool) -> void:
 	var symbol: String = item.symbol if is_element else item.display_formula
-	var rare: bool = item.get("transient", false)
+	var rare := _is_hidden_discovery(item)
 	var button := UI.button(entries, "")
 	button.custom_minimum_size.y = 51
 	button.tooltip_text = item.name
@@ -179,7 +181,7 @@ func _display(item: Dictionary, is_element: bool, first := false) -> void:
 	_clear(detail)
 	var line := UI.row(detail, 16)
 	var symbol: String = item.symbol if is_element else item.display_formula
-	var rare: bool = item.get("transient", false)
+	var rare := _is_hidden_discovery(item)
 	var image := CenterContainer.new()
 	image.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	line.add_child(image)
@@ -236,7 +238,7 @@ func show_substance(id: String, first := false) -> void:
 		if item.id == id or id in item.get("variants", []):
 			current_id = item.id
 			search.clear()
-			sections["Skryté objavy" if item.get("transient", false) else "Látky"] = true
+			sections["Skryté objavy" if _is_hidden_discovery(item) else "Látky"] = true
 			_refresh_list()
 			_display(item, false, first)
 			_open()

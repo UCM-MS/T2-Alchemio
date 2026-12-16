@@ -63,7 +63,7 @@ func run_checks() -> void:
 	main.garage.next_button.pressed.emit()
 	await process_frame
 	main.collection_map.set_physics_process(false)
-	check(main.collection_map.free_atoms.size() == 72, "Next map includes carbon and only three elements")
+	check(main.collection_map.free_atoms.size() == 56, "Next map includes carbon and only three elements")
 	for id in [48, 49]:
 		main.collection_map.collect_atom(id)
 	main.finish_button.pressed.emit()

@@ -33,6 +33,7 @@ const TutorialContent = preload("res://scripts/tutorial_content.gd")
 const WORLD_SIZE := Vector2(2600, 1800)
 const TUTORIAL_WORLD_SIZE := Vector2(1280, 720)
 const GAS_SPEED := 155.0
+const CARBON_SPAWN_COUNT := 8
 const ESCAPE_COOLDOWN := 0.85
 const SUCTION_BRAKING := 280.0
 const SUCTION_ACCELERATION := 1100.0
@@ -89,7 +90,7 @@ var collection_time := 0.0
 var ball_speed_multiplier := 1.0
 var boss_fight_time := 0.0
 var supply_in := SUPPLY_INTERVAL
-# The original field reserves 0–47 for H/O and 48–71 for carbon.
+# IDs below 72 are reserved for the initial field.
 var next_supply_id := 72
 var supply_elements: Dictionary = {}
 var ammo_index := 0
@@ -220,7 +221,7 @@ func _spawn_regular_atoms(elements: Array) -> void:
 	# Spawn in world coordinates, independently of the window and camera.
 	for i in 48:
 		var at := Vector2(220 + (i % 8) * 305, 200 + floori(i / 8.0) * 280)
-		_spawn_drifting_atom(i, elements[i % 2], at)
+		_spawn_free_atom(i, elements[i % 2], at)
 	# One nearby choice of each element; neither touches the starting collector.
 	var padding := Vector2.ONE * Atom.RADIUS
 	free_atoms[0].position = (collector.position + Vector2(110, -15)).clamp(padding, arena_size - padding)
@@ -242,19 +243,20 @@ func _spawn_carbon_atoms(elements: Array) -> void:
 		if element.id != "C":
 			continue
 		var padding := Vector2.ONE * Atom.RADIUS
-		for i in 24:
-			var at := Vector2(330 + (i % 8) * 290, 325 + floori(i / 8.0) * 430)
-			_spawn_drifting_atom(48 + i, element, at)
+		for i in CARBON_SPAWN_COUNT:
+			var at := arena_size * Vector2((i % 4 + 0.5) / 4.0, (floori(i / 4.0) + 0.5) / 2.0)
+			_spawn_free_atom(48 + i, element, at, false)
 		free_atoms[48].position = (collector.position + Vector2(0, 130)).clamp(padding, arena_size - padding)
 		return
 
-func _spawn_drifting_atom(id: int, element: Dictionary, at: Vector2) -> void:
+func _spawn_free_atom(id: int, element: Dictionary, at: Vector2, drifting := true) -> void:
 	var atom := Atom.new()
 	atom.configure(id, element)
 	atom.position = at
-	# Lighter particles drift faster at the same temperature.
-	var speed := GAS_SPEED * randf_range(0.85, 1.15) / sqrt(atom.relative_mass)
-	atom.velocity = Vector2.from_angle(randf_range(0.0, TAU)) * speed
+	if drifting:
+		# Lighter particles drift faster at the same temperature.
+		var speed := GAS_SPEED * randf_range(0.85, 1.15) / sqrt(atom.relative_mass)
+		atom.velocity = Vector2.from_angle(randf_range(0.0, TAU)) * speed
 	add_child(atom)
 	free_atoms[id] = atom
 
@@ -1200,7 +1202,7 @@ func _replenish_boss_atoms() -> void:
 			var at := collector.position + axis * 290.0
 			if at != at.clamp(padding, arena_size - padding) or at.distance_to(boss.position) < GammaBoss.MUZZLE_DISTANCE + Atom.RADIUS:
 				continue
-			_spawn_drifting_atom(next_supply_id, supply_elements[symbol], at)
+			_spawn_free_atom(next_supply_id, supply_elements[symbol], at)
 			var atom: Atom = free_atoms[next_supply_id]
 			atom.velocity = -axis.rotated(randf_range(-0.4, 0.4)) * atom.velocity.length()
 			loose[symbol] += 1
