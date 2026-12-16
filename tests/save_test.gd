@@ -181,7 +181,7 @@ func check_legacy_saves() -> void:
 				check(main.inventory.stock[id] == inventory.get(id, 0), "Preserve legacy stock for " + id)
 			main.laboratory.garage_button.pressed.emit()
 			main.garage.next_button.pressed.emit()
-			check(main.collection_map.free_atoms.size() == (72 if "C" in expected_elements else 48), "Migrated collection map matches progression")
+			check(main.collection_map.free_atoms.size() == (56 if "C" in expected_elements else 48), "Migrated collection map matches progression")
 			main.queue_free()
 			await process_frame
 			main = new_main()

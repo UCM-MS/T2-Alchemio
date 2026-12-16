@@ -31,6 +31,9 @@ var verify_button: Button
 var sample_actions: HBoxContainer
 var notebook := preload("res://scripts/measurement_notebook.gd").new()
 var notebook_button: Button
+var experiments_button: Button
+var practice := preload("res://scripts/guided_experiments.gd").new()
+var workspace: HBoxContainer
 var settings: VBoxContainer
 var sample_scroll: ScrollContainer
 var weigh_actions: HBoxContainer
@@ -59,6 +62,7 @@ var sample_label: Label
 var return_button: Button
 var empty_label: Label
 var cards_area: ScrollContainer
+var stock_filter := CheckBox.new()
 var sections := {}
 var stock_instrument := ""
 var progress_label: Label
@@ -100,7 +104,8 @@ func _ready() -> void:
 
 	help.pressed.connect(func(): dialog.open("Ako používať laboratórium", "\n\n".join([
 		"POKUS\nVyber Kvapaliny alebo Spaľovanie a potom prístroj. Klikni na kartu látky alebo ju potiahni na stojan. Každá karta pridá jednu porciu. Výsledok závisí od vzorky a použitého nástroja.",
-		"ZÁSOBA\nLátky sú rozdelené podľa skupenstva pri izbovej teplote. Samostatné atómy H a O môžeš odvážiť. Kliknutím na názov skupinu zbalíš. Sivé karty sa do vybraného prístroja nehodia. Aj tie môžeš presunúť do koša.",
+		"EXPERIMENTY\nVyber si jeden zo štyroch cvičných pokusov a postupuj podľa pokynov. Látky aj produkty zostanú v ukážke. Do laboratória sa vrátiš výberom pracoviska.",
+		"ZÁSOBA\nLátky sú rozdelené podľa skupenstva pri izbovej teplote. Samostatné atómy H a O môžeš odvážiť. Kliknutím na názov skupinu zbalíš. Filter skryje látky, ktoré vybraný prístroj neprijíma. Po vypnutí filtra ich môžeš presunúť do koša.",
 		"PLYNOVÝ HORÁK\nVľavo pripoj jedno palivo, vpravo kyslík. Tlačidlá + a − menia počet porcií, × odpojí fľašu. Náhľad ukazuje model jednej reakcie. Prerušované kruhy označujú chýbajúce atómy. Prebytočné porcie zostanú vo fľašiach. Na kontrolu zákona najprv odváž a zapíš vstupnú vzorku.",
 		"VÝSLEDOK\nPo pokuse odober produkty z výstupov. Vrátiť obsah presunie do zásoby aj zvyšné reaktanty. Pri zmene prístroja sa všetok obsah vráti do zásoby.",
 		"ĎALŠIE POKUSY\nNa plynovom horáku vyskúšaj 2 CO a O₂. Na stojane porovnaj síru s O₂ a síru s Fe. V kadičke spoj MgO s vodou a zrýchli čas. Vzniknutý Mg(OH)₂ potom zahrej na stojane.",
@@ -122,11 +127,26 @@ func _ready() -> void:
 		button.pressed.connect(_select_station.bind(id))
 		station_row.add_child(button)
 		station_buttons[id] = button
-	var workspace := UI.row(page, 26)
+	experiments_button = UI.button(station_row, "Experimenty")
+	experiments_button.custom_minimum_size = Vector2(210, 44)
+	experiments_button.toggle_mode = true
+	experiments_button.button_group = station_group
+	experiments_button.pressed.connect(_set_practice.bind(true))
+	page.add_child(practice)
+	practice.hide()
+	workspace = UI.row(page, 26)
 	workspace.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var tray := UI.column(workspace, 10)
 	tray.custom_minimum_size.x = 254
-	UI.label(tray, "Zásoba látok", 16, UI.TEXT, true)
+	var stock_header := UI.row(tray, 6)
+	UI.label(stock_header, "Zásoba látok", 16, UI.TEXT, true).size_flags_horizontal = SIZE_EXPAND_FILL
+	stock_filter.text = "Filter"
+	stock_filter.tooltip_text = "Zobraziť iba látky vhodné pre vybraný prístroj"
+	stock_header.add_child(stock_filter)
+	stock_filter.toggled.connect(func(_enabled: bool):
+		cards_area.scroll_vertical = 0
+		refresh()
+	)
 	empty_label = UI.label(tray, "Prázdna zásoba", 14, UI.MUTED)
 	var cards := UI.scroll_column(tray)
 	cards_area = cards.get_parent()
@@ -256,6 +276,10 @@ func _ready() -> void:
 	garage_button.custom_minimum_size = Vector2(170, 44)
 	garage_button.pressed.connect(garage_requested.emit)
 	UI.primary(garage_button)
+	visibility_changed.connect(func():
+		if not is_visible_in_tree() and practice.visible:
+			_set_practice(false)
+	)
 	experiment.process_changed.connect(_process_notice)
 	experiment.reaction_completed.connect(_reaction_completed)
 
@@ -379,7 +403,19 @@ func _reset_experiment() -> void:
 	flask.elapsed = 0.0
 	solid_stand.elapsed = 0.0
 
+func _set_practice(enabled: bool) -> void:
+	if enabled and experiment.is_running():
+		return
+	practice.show_menu()
+	practice.visible = enabled
+	workspace.visible = not enabled
+	garage_button.visible = not enabled
+	experiments_button.set_pressed_no_signal(enabled)
+	station_buttons[station].set_pressed_no_signal(not enabled)
+
 func _select_station(id: String) -> void:
+	if practice.visible:
+		_set_practice(false)
 	if experiment.is_running() or station == id:
 		return
 	station = id
@@ -448,7 +484,7 @@ func _process_notice(id: String) -> void:
 		result_message = "Var sa zastavil. Voda zostala H₂O."
 
 func _process(delta: float) -> void:
-	if inventory == null or not is_visible_in_tree():
+	if inventory == null or not is_visible_in_tree() or practice.visible:
 		return
 	flask.elapsed += delta
 	solid_stand.elapsed += delta
@@ -464,6 +500,7 @@ func _update_experiment(sample_changed := false) -> void:
 	var running: bool = experiment.is_running()
 	var preheating: bool = experiment.is_preheating()
 	garage_button.disabled = running
+	experiments_button.disabled = running
 	var busy: bool = running or not inventory.outlets.is_empty()
 	var can_heat: bool = experiment.can_heat_water(inventory.sample) and not busy
 	var beaker: bool = experiment.instrument_id == "beaker"
@@ -620,7 +657,7 @@ func _refresh_choices() -> void:
 			instrument_select.select(index)
 	instrument_select.disabled = experiment.is_running()
 	for id in station_buttons:
-		station_buttons[id].set_pressed_no_signal(id == station)
+		station_buttons[id].set_pressed_no_signal(id == station and not practice.visible)
 		station_buttons[id].disabled = experiment.is_running()
 
 func _investigate() -> void:
@@ -653,11 +690,11 @@ func _order_stock() -> void:
 
 func _refresh_card(row: Dictionary, id: String, stock: int) -> void:
 	var button: ReagentCard = row.button
-	button.visible = stock > 0
+	var compatible := _compatible(id)
+	button.visible = stock > 0 and (compatible or not stock_filter.button_pressed)
 	button.disabled = stock == 0 or not _can_load(id)
 	if stock == 0:
 		return
-	var compatible := _compatible(id)
 	button.discard_only = not compatible and not experiment.is_running() and inventory.outlets.is_empty()
 	button.modulate = Color.WHITE if compatible else Color("b4c1c9")
 	row.label.text = "×%d" % stock
@@ -689,7 +726,7 @@ func refresh() -> void:
 		var row: Dictionary = rows[id]
 		var stock: int = inventory.stock[id]
 		_refresh_card(row, id, stock)
-		if stock > 0:
+		if row.button.visible:
 			counts[row.data.phase] = counts.get(row.data.phase, 0) + 1
 		var count: int = inventory.sample.get(id, 0)
 		var output: int = inventory.outlets.get(id, 0)
@@ -701,6 +738,7 @@ func refresh() -> void:
 	for phase in sections:
 		sections[phase].set_count(counts.get(phase, 0))
 	empty_label.visible = counts.is_empty()
+	empty_label.text = "Žiadne vhodné látky" if stock_filter.button_pressed else "Prázdna zásoba"
 	sample_label.text = "Vzorka: " + (", ".join(contents) if not contents.is_empty() else "prázdna")
 	return_button.disabled = experiment.is_running() or (contents.is_empty() and inventory.outlets.is_empty())
 	research_button.disabled = not research.researched.has(research.sample_id(inventory.sample))
@@ -717,6 +755,8 @@ func refresh() -> void:
 	_update_experiment(true)
 
 func close_dialogs() -> void:
+	if practice.visible:
+		_set_practice(false)
 	notebook.dialog.hide()
 	help_dialog.hide()
 	discovery.hide()

@@ -133,6 +133,8 @@ func validate(value: Variant) -> Dictionary:
 	# Pre-garage saves used peroxide for Double Hook and already include it in stock.
 	if version < 5 and module == "hydrogen_peroxide":
 		module = ""
+	if known.has(module) and known[module].get("hidden_discovery", false):
+		module = ""
 	if not module.is_empty():
 		if not RobotAbilities.MODULES.has(module):
 			return {}

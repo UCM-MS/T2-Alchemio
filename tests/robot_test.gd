@@ -17,7 +17,7 @@ func run() -> void:
 
 	var names := {}
 	for substance in game.research.catalog.substances:
-		if substance.atoms.size() < 2 or not substance.get("assembly", true) or substance.get("transient", false) or substance.id == "ozone":
+		if substance.atoms.size() < 2 or not substance.get("assembly", true) or substance.get("transient", false) or substance.get("hidden_discovery", false):
 			check(not Abilities.MODULES.has(substance.id), "Atoms, mixtures, ozone and transient records have no module")
 			continue
 		var ability: Dictionary = Abilities.MODULES.get(substance.id, {})
@@ -224,15 +224,7 @@ func run() -> void:
 	check(not is_instance_valid(arena.water_barrier), "The barrier is removed after fading")
 	check(arena.collector.barrier_cap_visible, "The hexagons return when the wave fades")
 
-	arena.robot_module = "methane"
-	arena.ability_cooldown = 0.0
 	var origin: Vector2 = arena.collector.position
-	check(arena.activate_ability(), "Speed module activates")
-	Input.action_press("move_right")
-	arena._physics_process(0.1)
-	Input.action_release("move_right")
-	check(is_equal_approx(arena.collector.position.x - origin.x, arena.collector.SPEED * 0.2), "Speed module doubles steering speed")
-	check(is_equal_approx(arena.ability_cooldown, 4.9), "Cooldown ticks down while collecting")
 
 	check(game.inventory.equip_robot_module("oxygen", game.research.researched) and game.inventory.stock.water == 1, "Equipping oxygen preserves water stock")
 	game._robot_module_changed()
@@ -249,13 +241,6 @@ func run() -> void:
 	arena._physics_process(0.21)
 	check(is_equal_approx(arena.collector.blink_elapsed, 0.42) and arena.collector.bag.modulate.a == 1.0, "The exchange ends with a fully visible robot")
 	check(game.inventory.unequip_robot_module() and game.inventory.stock.oxygen == 1, "Unequipping preserves oxygen stock")
-
-	arena.robot_module = "ethanol"
-	arena.ability_cooldown = 0.0
-	origin = arena.collector.position
-	arena.collector.aim_at(origin + Vector2.RIGHT * 100.0)
-	check(arena.activate_ability() and is_equal_approx(arena.collector.position.x - origin.x, 155.0) and arena.collector.shielded and arena.collector.blink_elapsed == 0.0, "Protective blink uses the same animation and still shields the bag")
-	arena.collector.advance_blink(0.42)
 
 	arena.robot_module = "carbon_monoxide"
 	arena.ability_cooldown = 0.0
@@ -291,21 +276,26 @@ func run() -> void:
 	game.research.record_boss_defeat(Vector2(1000, 800))
 	game._open_garage()
 	await process_frame
-	check(garage.tiles.size() == Abilities.MODULES.size() and garage.page_count > 1, "Unlocking C reveals all carbon ability cards across pages")
+	check(garage.tiles.size() == Abilities.MODULES.size(), "Unlocking C reveals the remaining carbon ability cards")
 	for id in Abilities.MODULES:
 		check(garage.tiles.has(id), "The garage exposes every supported ability after unlocking C")
-	var methane_card: Button = garage.tiles.methane.button
-	check(garage.tiles.methane.icon.locked and garage._drag_ability(Vector2.ZERO, "methane", methane_card) == null, "Carbon cards remain locked until their molecule is discovered")
+	var collection = game.laboratory.discovery
+	check(not collection._substance_cards().any(func(card): return card.id == "methane"), "Undiscovered methane is absent from the collection")
 	game.research.discover("methane")
+	check(collection._substance_cards().any(func(card): return card.id == "methane" and card.hidden_discovery), "Discovered methane gets its own hidden discovery card")
+	check(not garage.tiles.has("methane") and not game.inventory.equip_robot_module("methane", game.research.researched), "A hidden discovery cannot be equipped")
+	var carbon_card: Button = garage.tiles.carbon_dioxide.button
+	check(garage.tiles.carbon_dioxide.icon.locked and garage._drag_ability(Vector2.ZERO, "carbon_dioxide", carbon_card) == null, "Carbon cards remain locked until their molecule is discovered")
+	game.research.discover("carbon_dioxide")
 	garage._refresh()
 	for page in garage.page_count:
-		if methane_card.visible:
+		if carbon_card.visible:
 			break
 		garage.next_cards.pressed.emit()
 	await process_frame
-	check(methane_card.is_visible_in_tree() and not garage.tiles.methane.icon.locked, "Paging reaches the unlocked methane card")
-	await drag_to_slot(methane_card, garage.slot)
-	check(game.inventory.robot_module == "methane" and game.collection_map.robot_module == "methane", "An unlocked carbon ability equips through the garage")
+	check(carbon_card.is_visible_in_tree() and not garage.tiles.carbon_dioxide.icon.locked, "Paging reaches the unlocked carbon dioxide card")
+	await drag_to_slot(carbon_card, garage.slot)
+	check(game.inventory.robot_module == "carbon_dioxide" and game.collection_map.robot_module == "carbon_dioxide", "An unlocked carbon ability equips through the garage")
 
 	for failure in failures:
 		push_error(failure)

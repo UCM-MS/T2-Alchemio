@@ -853,15 +853,11 @@ func check_boss(main: Control) -> void:
 	arena._block_collector_at_boss(previous)
 	check(arena.collector.position.x > boss.position.x, "Movement and Blink stop at the wreck")
 	var carbon: Atom = arena.free_atoms[48]
-	check(carbon.element_id == "C" and carbon.velocity.length() > 0.0, "New carbon atoms fly on the existing map")
+	check(carbon.element_id == "C" and carbon.velocity == Vector2.ZERO, "New carbon spawns at rest")
+	check(arena.free_atoms.values().filter(func(atom): return atom.element_id == "C").size() == 8, "Only eight carbon atoms spawn")
 	carbon.position = Vector2(220, 220)
-	carbon.velocity = Vector2(50, 0)
 	arena._advance_free_atoms(1.0)
-	check(carbon.position == Vector2(270, 220) and carbon.velocity == Vector2(50, 0), "Carbon drifts without decelerating")
-	carbon.position = Vector2(Atom.RADIUS + 5.0, 220.0)
-	carbon.velocity = Vector2(-50, 0)
-	arena._advance_free_atoms(0.2)
-	check(carbon.velocity == Vector2(50, 0), "Carbon reflects from the wall without losing speed")
+	check(carbon.position == Vector2(220, 220) and carbon.velocity == Vector2.ZERO, "Carbon stays put outside suction")
 	carbon.position = boss.position + Vector2(50, 0)
 	carbon.velocity = Vector2.LEFT * 40.0
 	arena._bounce_free_atom_from_boss(carbon, boss.position + Vector2(160, 0))
