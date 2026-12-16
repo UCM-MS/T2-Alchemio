@@ -8,7 +8,10 @@ const REACTION_DURATION := 1.3
 
 var catalog := AlphaCatalog.load_data()
 var formulas := {}
+var phases := {}
 var balance_atoms := {}
+var molecule_bonds := {}
+var burner_recipes := {}
 var atomic_masses := {}
 var instrument_id := "burner"
 var instrument: Dictionary:
@@ -30,7 +33,88 @@ func _init() -> void:
 		atomic_masses[symbol] = catalog.shop_offers[symbol].relative_atomic_mass
 	for substance in AlphaCatalog.stock_items(catalog):
 		formulas[substance.id] = substance.display_formula
+		phases[substance.id] = substance.phase
 		balance_atoms[substance.id] = substance.atoms
+		molecule_bonds[substance.id] = substance.get("bonds", [])
+	for recipe in catalog.experiments.values():
+		if recipe.apparatus == "burner":
+			for id in recipe.reactants:
+				if id != "oxygen":
+					burner_recipes[id] = recipe
+
+func connected_fuel(sample: Dictionary) -> String:
+	for id in burner_recipes:
+		if sample.has(id):
+			return id
+	return ""
+
+func _candidates(sample: Dictionary, action := "") -> Array[Dictionary]:
+	var candidates: Array[Dictionary] = []
+	for id in catalog.experiments:
+		var recipe: Dictionary = catalog.experiments[id]
+		if recipe.apparatus != instrument_id or (not action.is_empty() and recipe.get("action", "") != action) or not is_available(recipe):
+			continue
+		var compatible := true
+		for reagent in sample:
+			if not recipe.reactants.has(reagent):
+				compatible = false
+				break
+		if compatible and not recipe.products.is_empty():
+			candidates.append({"id": id, "recipe": recipe})
+	return candidates
+
+# Only reveal an equation if the sample uniquely determines it. An actual run
+# always wins over a preview, including batches with mixed carbon products.
+func _preview_plan(sample: Dictionary) -> Dictionary:
+	if not pending.is_empty():
+		return pending
+	if not result.is_empty():
+		return result
+	if sample.is_empty():
+		return {}
+	if instrument_id == "solid_stand" and sample.has("solid_carbon"):
+		return _plan_carbon(sample)
+	if can_heat_water(sample):
+		return {"id": "boiling", "consumed": sample, "products": sample}
+	var candidates := _candidates(sample)
+	if candidates.is_empty():
+		return {}
+	var first: Dictionary = candidates[0].recipe
+	for other in candidates:
+		if other.recipe.reactants != first.reactants or other.recipe.products != first.products:
+			return {}
+	return {"id": candidates[0].id, "consumed": first.reactants, "products": first.products}
+
+func atom_balance(sample: Dictionary) -> Dictionary:
+	var plan := _preview_plan(sample)
+	var reaction_id: String = plan.get("id", "")
+	# Rebuild the original batch even after individual outlets have been emptied.
+	var before := sample.duplicate()
+	if not result.is_empty():
+		for id in result.consumed:
+			before[id] = before.get(id, 0) + int(result.consumed[id])
+	var required: Dictionary = plan.get("consumed", {})
+	var participating := {}
+	var missing := {}
+	var excess := {}
+	for id in required:
+		participating[id] = mini(int(before.get(id, 0)), int(required[id]))
+		var delta := int(before.get(id, 0)) - int(required[id])
+		if delta < 0:
+			missing[id] = -delta
+		elif delta > 0:
+			excess[id] = delta
+	var products: Dictionary = plan.get("products", {})
+	var after := products.duplicate()
+	for id in excess:
+		after[id] = int(after.get(id, 0)) + int(excess[id])
+	var closed := not reaction_id.is_empty() and reaction_id != "iron_rusting" and missing.is_empty()
+	return {"id": reaction_id, "closed": closed, "sample": before, "required": required, "missing": missing, "participating": weigh(participating).atoms,
+		"excess": excess, "products": products, "before": weigh(before), "after": weigh(after) if closed else {}}
+
+# Physical compatibility is independent of whether the mixture has a recipe.
+func accepts(id: String) -> bool:
+	return phases.has(id) and (phases[id] in instrument.get("phases", []) or id in instrument.get("inputs", []))
 
 # One mole per portion. Use integer milligrams so equal compositions compare exactly.
 func weigh(portions: Dictionary) -> Dictionary:
@@ -64,7 +148,7 @@ func result_equation() -> String:
 	if result.is_empty():
 		return ""
 	var recipe: Dictionary = catalog.experiments[result.id]
-	if result.products.size() > recipe.products.size():
+	if recipe.apparatus == "solid_stand" and result.consumed.has("solid_carbon"):
 		return quantities(result.consumed) + " → " + quantities(result.products)
 	return recipe.get("equation", quantities(recipe.reactants) + " → " + quantities(recipe.products))
 
@@ -132,22 +216,14 @@ func set_mode(value: String, sample: Dictionary) -> void:
 func prepare(action: String, sample: Dictionary) -> Dictionary:
 	if action not in instrument.actions or not is_available(instrument) or not is_available(catalog.actions[action]):
 		return {"issue": "Tento nástroj nie je dostupný."}
+	for id in sample:
+		if not accepts(id):
+			return {"issue": "Táto látka nepatrí do zvoleného prístroja."}
 	if action == "heat_sample" and sample.has("solid_carbon"):
 		return _plan_carbon(sample)
 	if sample.is_empty():
 		return {"issue": catalog.actions[action].get("instruction", "Najprv vlož vzorku.")}
-	var candidates: Array[Dictionary] = []
-	for id in catalog.experiments:
-		var recipe: Dictionary = catalog.experiments[id]
-		if recipe.apparatus != instrument_id or recipe.get("action", "") != action or not is_available(recipe):
-			continue
-		var compatible := true
-		for reagent in sample:
-			if not recipe.reactants.has(reagent):
-				compatible = false
-				break
-		if compatible:
-			candidates.append({"id": id, "recipe": recipe})
+	var candidates := _candidates(sample, action)
 	if candidates.is_empty():
 		return {"issue": catalog.actions[action].get("instruction", "Táto vzorka sa na zvolený postup nehodí.")}
 	if candidates.size() > 1:

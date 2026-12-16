@@ -3,9 +3,10 @@ const UI = preload("res://scripts/workspace_ui.gd")
 var substance_id: String
 var formula: String
 var inventory: RefCounted
+var discard_only := false
 
 func _get_drag_data(_position: Vector2) -> Variant:
-	if disabled or inventory == null or inventory.stock.get(substance_id, 0) <= 0:
+	if (disabled and not discard_only) or inventory == null or inventory.stock.get(substance_id, 0) <= 0:
 		return null
 	var preview := PanelContainer.new()
 	preview.mouse_filter = Control.MOUSE_FILTER_IGNORE

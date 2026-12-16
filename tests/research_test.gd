@@ -38,6 +38,7 @@ func run_checks() -> void:
 	main.preview_page.board.pack_atom(3)
 	main.preview_page.finalize_assembly()
 	check(main.inventory.stock.water == 1 and discoveries.size() == 2, "Finish gives portions without repeating discoveries")
+	main.laboratory._select_station("liquid")
 	main.laboratory.rows.water.button.pressed.emit()
 	main.laboratory.research_button.pressed.emit()
 	check(main.laboratory.discovery.current_id == "water" and discoveries.size() == 2, "Optional button only displays known card")
@@ -214,6 +215,7 @@ func check_lab_extensions(main) -> void:
 	lab._select_station("combustion")
 	stand.sample_target._drop_data(Vector2.ZERO, {"type": "laboratory_portion", "id": "magnesium_hydroxide", "inventory": inventory})
 	check(not stand.oxygen_target.visible and not heater.disabled, "Hydroxide requires no added oxygen")
+	check(lab.rows.oxygen.button.disabled, "Clicks cannot bypass the closed oxygen inlet")
 	heater.pressed.emit()
 	lab._process(2.5)
 	await process_frame
